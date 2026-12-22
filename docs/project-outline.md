@@ -345,6 +345,42 @@ emitted records only; its output is not itself a callable-genome mask.
 Threshold choice, downstream use and mask construction remain separate,
 unsettled work.
 
+### First executable QC vertical slice
+
+The implementation should first produce one end-to-end, reviewable QC report
+before expanding downstream analyses or finalizing a review-result schema.
+The initial slice is:
+
+1. Validate the exact joint VCF/BCF, reference identity and sample IDs.
+   Reject missing or incompatible required inputs and report unsupported
+   sequence, allele, ploidy or FORMAT states.
+2. Resolve the raw diploid biallelic-SNP view and retain its record, genotype,
+   sequence and duplicate/shared-position counts.
+3. Generate the raw site baseline and per-sample missingness, DP/GQ, allele
+   balance, heterozygosity and rare-variant summaries.
+4. Join alignment-derived sample coverage and mapping evidence to the sample
+   QC table using stable sample IDs.
+5. Derive the provisional conservative shared PLINK view for PCA and
+   relatedness. Apply the separate GQ and missingness sensitivity candidates
+   as explicitly identified views, not as silently equivalent datasets.
+6. Run PCA and pairwise relatedness/concordance on the conservative and
+   sensitivity panels, retaining marker counts and joint-pair denominators.
+7. Aggregate the resulting tables, distributions and pairwise results into an
+   interactive QC report with linked sample and pair views.
+
+The endpoint of this slice is the interactive evidence report, not a
+machine-readable review decision or downstream rerun system. Recording
+review choices, exclusions and final downstream masks remains a separate
+problem until representative report results and the post-QC analysis scope
+are known. The report may provide provisional flags or comparisons, but must
+distinguish them from approved decisions.
+
+Keep the raw and sensitivity data identifiable and do not overwrite earlier
+outputs. Each view should retain input, reference, sample, sequence, filter,
+tool and configuration provenance. The vertical slice should be tested with
+the 22-sample supplied cohort and bounded synthetic fixtures before
+considering the target-envelope behavior validated.
+
 ## Questions not settled by the outline
 
 These topics should be discussed before treating the proposed scope or stack as

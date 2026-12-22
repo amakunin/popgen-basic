@@ -44,8 +44,10 @@ genotype-calling scope and analysis stages.
   notebooks: configurable cutoffs (e.g. median coverage, fraction of genome at
   >=10x) and configurable exclusions (e.g. PCA outliers, close relatives).
   Labelling PCA clusters as a population definition is a desired output of the
-  review step. No current use case for region focus; zoomable HTML windowed
-  scans are sufficient, so region focus is dropped from the review step.
+  review step. The initial plan had no separate region-focus workflow; later
+  D-011 and D-013 added reference/analysis-region configuration. Region
+  inspection remains available to the implementation plan through windowed
+  summaries and reviewed intervals rather than as an inferred exclusion.
 - **End product (2026-12-15):** An interactive visual HTML report (PCA;
   windowed accessibility, variant density, heterozygosity, local PCA, pi, FST,
   G123 and similar) with the underlying tabular data accessible. Scoping the
@@ -53,11 +55,12 @@ genotype-calling scope and analysis stages.
   currently planned.
 - **Consequences and follow-up:**
   - The workflow needs at least two stages separated by an explicit,
-    machine-readable decision record (exclusions with reasons, optional
-    population labels). The review notebook reads stage-1 outputs and writes
-    that record; stage 2 consumes it without re-running stage 1. D-009
-    refines this into three conceptual stages and qualifies reuse: affected
-    work must be recomputed when its actual inputs change.
+    stage boundary (exclusions with reasons, optional population labels).
+    D-009 refines this into three conceptual stages and D-021 defers the
+    machine-readable decision-record format until representative QC reports
+    and post-QC analysis requirements are available. The review stage must
+    nevertheless keep proposed choices separate from approved downstream
+    state. A later record may then drive recomputation of affected work.
   - Thresholds used in the review notebook belong in the shared configuration,
     not only in notebook cells, so that the effective configuration preserved
     per run matches what was actually applied.
@@ -73,8 +76,8 @@ genotype-calling scope and analysis stages.
     contract and the HTML report as a renderer over them. This is not for
     hypothetical bespoke analyses; it is what makes the report testable,
     regenerable and reusable when follow-up questions arise.
-  - Still open: form of the decision record; how the review notebook is
-    versioned and reproduced per run.
+  - Still open: form of the downstream decision record, if required; how the
+    review interface is versioned and reproduced per run.
 
 ### D-008: Primary callset and future caller comparison
 
@@ -113,8 +116,10 @@ genotype-calling scope and analysis stages.
   evaluation and recorded decisions; and downstream biological analyses.
   Prefer one conceptual project with separately runnable automated QC and
   downstream stages, without keeping a workflow job running during review.
-  This refines D-001; repository layout, interface and workflow engine remain
-  open.
+  D-021 defines the first implementation endpoint as an interactive QC
+  report; the machine-readable decision stage remains deferred until post-QC
+  scope is established. This refines D-001; repository layout, interface and
+  workflow engine remain open.
 - **Rationale:** Review keeps exclusions, accessibility and population
   assignments explicit, while separating execution lets users revisit
   decisions and reuse unaffected work where the engine and declared
@@ -123,9 +128,11 @@ genotype-calling scope and analysis stages.
   - QC has no blanket minimum cohort size or population-label requirement.
     Input validity still matters, and unavailable or undefined metrics must
     be reported. Exploratory PCA may aid review when feasible.
-  - Flags do not automatically exclude samples or define populations. Review
-    records exclusions with reasons, optional assignments and accessibility
-    decisions. Mask types, inputs and construction remain to be determined.
+  - Flags do not automatically exclude samples or define populations. When a
+    downstream review stage is implemented, it will record exclusions with
+    reasons, optional assignments and accessibility decisions. D-021 defers
+    the implementation of that review/decision handoff until representative
+    QC reports exist. Mask types, inputs and construction remain open.
   - Check each requested analysis's requirements before execution and again
     after changes to its inputs. Separate hard constraints from scientific
     adequacy warnings. Population-dependent analyses require justified
@@ -142,9 +149,10 @@ genotype-calling scope and analysis stages.
     substitute for this scientific record.
   - Test a simulated review and rerun as part of the deferred LSF spike,
     including affected and unaffected jobs and distinguishable results.
-  - Still open: decision-record and review-interface design; storage and
-    identification of alternative runs; communication of incomplete runs;
-    specific per-analysis requirements and scientific-adequacy criteria.
+  - Still open: review-interface design and storage/identification of
+    alternative runs; communication of incomplete runs; specific per-analysis
+    requirements and scientific-adequacy criteria. The downstream
+    decision-record format is deferred to D-030.
 
 ### D-010: Requirements-led tool evaluation
 
@@ -172,17 +180,12 @@ genotype-calling scope and analysis stages.
   discriminating sample-level metric in that cohort, duplicate rates with
   incompatible denominators across tools, and an error rate that is a
   comparative proxy rather than a divergence estimate; see the tool
-  evaluation. The next scoped evaluation (2026-12-22) is a dataset-wide
-  variant-site baseline for automated QC, using available joint-call
-  annotations and GATK's generic hard-filter recommendations as comparison
-  lines, not automatic filters. Examine empirical depth tails as descriptive
-  evidence rather than assuming a normal distribution or a fixed exclusion
-  fraction. The [site-QC evaluation](tool-evaluation.md#variant-site-qc-and-evidence-for-callability-masks)
-  records proposed outputs, candidate tools and validation. This is a
-  working scope, not a tool selection or evidence that extraction has run.
+  evaluation. The scoped dataset-wide variant-site baseline and per-sample
+  genotype, rare-variant, PCA and relatedness evaluations are recorded
+  separately in the tool evaluation. These remain working assessments, not
+  selected tools or evidence that extraction and implementation have run.
   Site thresholds, quality-filter interaction with downstream analyses,
-  callability-mask construction, remaining metrics and spike design remain
-  open.
+  callability-mask construction and spike design remain open.
 
 ### D-011: Reference inventory and analysis regions
 
@@ -249,9 +252,9 @@ genotype-calling scope and analysis stages.
   duplicate handling. Missingness is among emitted variant
   records, not genome-wide callability. D-016 and D-017 extend this same
   resolved raw view to genotype DP/GQ and allele-balance/heterozygosity
-  consumers. Quality thresholds and genotype-masked sensitivity views,
-  rare-variant normalization and carrier-site output, implementation and
-  materialization remain open.
+  consumers. D-020 adds a provisional conservative PCA/relatedness sensitivity
+  panel. Quality threshold adoption, rare-variant normalization and
+  carrier-site output, implementation and materialization remain open.
 
 ### D-013: Sequence-level analysis configuration
 
@@ -407,9 +410,9 @@ genotype-calling scope and analysis stages.
   remain open. The [rare-variant evaluation](tool-evaluation.md#rare-variant-burden-evaluation)
   records benefits and alternatives.
 
-### D-019: Interactive QC as the threshold and downstream-policy handoff
+### D-019: Interactive QC evidence and downstream-policy handoff
 
-- **Status:** Working direction
+- **Status:** Working direction; refined by D-021
 - **Date:** 2026-12-22
 - **Context:** Automated genotype and site summaries must prepare the
   evidence required for a reviewer to set reasonable sample, genotype and
@@ -420,11 +423,13 @@ genotype-calling scope and analysis stages.
   result; expose plots only; or retain raw and sensitivity data and have
   interactive review generate a machine-readable, reproducible decision
   record.
-- **Decision:** Use interactive review to evaluate genotype, site and
+- **Decision:** Use interactive evidence review to evaluate genotype, site and
   alignment/callability evidence jointly, test proposed thresholds and masks,
-  and record explicit downstream choices. The decision record must identify
-  affected analyses and resolved views; it must not be inferred from a
-  standalone percentile or outlier flag. Preserve pre-review raw results.
+  and preserve pre-review raw results. D-021 establishes the first
+  implementation endpoint as the interactive report rather than an approved
+  downstream decision record. If a later downstream handoff is implemented,
+  its record must identify affected analyses and resolved views and must not
+  be inferred from a standalone percentile or outlier flag.
 - **Rationale:** Joint review is necessary because sample metrics have
   distinct denominators and can share the same outlier for different reasons.
   A reproducible record prevents threshold choices from becoming implicit
@@ -435,7 +440,9 @@ genotype-calling scope and analysis stages.
   workflow will distinguish sample exclusions, population assignments, site
   and genotype masks, sequence scope and sensitivity states. PCA, sex calling
   and relatedness remain separate marker/analysis choices and must not
-  silently change the shared QC view.
+  silently change the shared QC view. D-021 defers creation of an approved
+  downstream decision record until representative report results and
+  post-QC analysis scope are known.
 
 ### D-020: Conservative shared panel for PCA and relatedness
 
@@ -469,6 +476,62 @@ genotype-calling scope and analysis stages.
   mask only if stability checks show a coverage-dependent failure. No sample
   exclusion or downstream threshold is approved until interactive review.
 
+### D-021: End-to-end interactive QC vertical slice
+
+- **Status:** Working direction
+- **Date:** 2026-12-22
+- **Context:** The first implementation phase needs a bounded, measurable
+  endpoint that demonstrates the QC workflow from input validation through
+  interactive evidence review. The exact format of a review-result/decision
+  record remains deferred until representative results and post-QC analysis
+  requirements are available.
+- **Options considered:** Begin with isolated metric modules; implement the
+  final downstream orchestration and decision record immediately; or implement
+  a vertical slice that ends in an interactive QC report.
+- **Decision:** Implement the first vertical slice from input validation and
+  raw/sensitivity view resolution through site/sample summaries, PCA,
+  relatedness and an aggregated interactive QC report. Record flags and
+  candidate thresholds in the report, but do not infer an approved exclusion
+  or downstream policy.
+- **Rationale:** An integrated report exposes incompatible denominators,
+  tool conventions and threshold instability before downstream-stage
+  implementation. It avoids prematurely specifying a decision-record format
+  and keeps this phase focused on reproducible evidence generation.
+- **Consequences and follow-up:** The slice should include synthetic fixtures
+  and the supplied 22-sample cohort. It must preserve raw and sensitivity view
+  provenance and keep all joint pair and marker counts auditable. Review
+  decision storage and downstream rerun behavior remain separate future work;
+  candidate settings and report flags are not final biological decisions.
+
+### D-022: EVA VCF validation suite as the standards/submission validator
+
+- **Status:** Working direction
+- **Date:** 2026-12-22
+- **Context:** Variant input validation is required, but a project-maintained
+  standards parser would duplicate established VCF tooling and would not
+  directly cover publication requirements. The EVA suite validates VCF
+  standards and reference compatibility and supports submission-specific
+  checks.
+- **Options considered:** A project-maintained VCF parser; GATK or bcftools
+  alone; EVA `vcf-validator` plus focused independent structural and
+  project-policy checks.
+- **Decision:** Use the EVA VCF validation suite as the initial standards
+  and publication-compatibility validator. Use `vcf_assembly_checker` with the
+  confirmed reference FASTA and assembly report, and enable evidence and
+  GenBank accession requirements for EVA-preparation runs. Add bcftools for
+  independent index/parse/structural checks and GATK `ValidateVariants` for
+  GATK caller-aware checks. Keep only project-specific contract checks in
+  custom code.
+- **Rationale:** This reuses established format, reference and submission
+  validation and avoids maintaining a broad standards implementation.
+  Independent bcftools and GATK checks still cover structural and
+  caller-specific behavior outside or beyond EVA validation.
+- **Consequences and follow-up:** Preserve separate pass/warn/fail results
+  for standards, assembly/reference, index/parsing, caller-specific and
+  project-policy validation. Never rewrite or normalize the original input
+  silently. Record validator and suite versions, reference identity,
+  assembly report and effective options with derived views.
+
 ## Open discussion
 
 | ID | Topic | Current state | What needs to be established |
@@ -478,8 +541,14 @@ genotype-calling scope and analysis stages.
 | D-003 | Initial analysis scope | Open; D-009 records the incomplete-run policy, and D-010 starts coverage-metric evaluation | Which outputs are must-haves versus later/optional; per-analysis requirements and communication of incomplete runs |
 | D-004 | Execution and software distribution | Linux/LSF is required; Singularity and a Nextflow LSF config are reported available, but site-specific details remain open | Confirm LSF resource and shared-storage conventions, image pull/cache behavior, and Conda availability on compute nodes |
 | D-005 | Data governance and sharing | Open | Whether metadata or outputs have access, privacy, location-sensitivity or retention constraints |
-| D-006 | Reproducibility and maintenance | Open; D-009 requires identifiable reviewed decisions and results | Decision-record format, reviewed-run retention, tests, validation, versioning, releases, support and ownership |
+| D-006 | Reproducibility and maintenance | Open; D-009 and D-021 require identifiable QC views and reproducible report outputs | Report/result retention, tested release scope, versioning, support and ownership; downstream decision-record design remains deferred to D-030 |
 | D-007 | Technology choices | Open; D-010 starts a bounded tool review; author leans towards Snakemake, with an LSF spike scoped but deferred | Evaluate candidate tools and their requirements; run the Snakemake-on-LSF spike after D-004 site details are clarified; decide workflow manager based on reliability and operational burden |
+| D-023 | QC report scope and output schema | Open; D-021 sets the report-first vertical-slice endpoint | Which tables, plots and pairwise outputs are required; report format, schemas, storage, linking and machine-readable report metadata |
+| D-024 | Quality-threshold adoption | Partially specified; D-020 records GATK/SNP, GQ and missingness sensitivity candidates | Whether GQ 20/30, 5/10/20% missingness or any GATK thresholds should be adopted; exact QUAL/FILTER, FORMAT DP and AD policies |
+| D-025 | PCA and relatedness marker policies | Candidate shared base view established; D-020 specifies separate sensitivity views | Final MAC/MAF, rare-marker inclusion, LD pruning, frequency source, sample exclusion and estimator-specific conventions |
+| D-028 | Metadata and batch review joins | Partially specified in D-001 and D-019 | Stable metadata schema, batch/cohort identifiers, location/time fields, privacy handling and join behavior for missing metadata |
+| D-029 | Callability-mask inputs and construction | Open; D-008 and D-009 identify it as downstream of QC | Which gVCF/BAM/CRAM-derived inputs are required, sample/shared mask scope, depth/callability thresholds and invariant-site denominators |
+| D-030 | Downstream review-result record | Deferred by D-021 until representative QC results exist | Record schema, approval state, sample/sequence exclusions, masks, population assignments, provenance and rerun semantics |
 
 ## Execution environment and workflow-manager spike
 
@@ -509,79 +578,6 @@ Record versions, commands, configuration and any required site support.
 Success means correct, reproducible outputs and reliable scheduler/error and
 rerun behavior; it is a feasibility check, not a throughput benchmark or a
 commitment to maintain two workflow engines.
-
-## User-stated scope and input facts
-
-Recorded on 2026-12-15; these define the current target envelope, not a
-selection of tools or a complete input contract:
-
-- The project should work across a reasonable range of target datasets rather
-  than being designed around one proof-of-concept dataset.
-- Diploid data only are in scope. Generalizing to other ploidy levels is out of
-  scope; a hard diploidy limit is acceptable.
-- Currently available insect datasets have genome sizes around 0.2-2 Gbp.
-- Most datasets have 20-100 samples; some may have thousands. If a tool imposes
-  an upper bound, evaluate and document it explicitly.
-- Assemblies are expected to be largely chromosomal. Analyses can often be
-  limited to chromosomal sequence, and this restriction may sometimes already
-  have been applied during upstream variant calling.
-- Alignment and genotyping are currently supplied by Sarek. Duplicate-marked
-  alignments are available.
-- Current joint calls use Sarek's GATK HaplotypeCaller implementation.
-- GATK is the working primary option because it is currently the only approach
-  the user can run at scale. Per-sample gVCFs are available as standard Sarek
-  outputs.
-- The role of gVCFs depends on whether selected analysis tools require
-  all-site/reference-confidence information. Per-sample and shared callability
-  masks may be needed; whether and how to derive them from gVCFs remains open.
-- Possible alternatives are external multisample FreeBayes calls, and, less
-  likely, Sarek-produced DeepVariant gVCFs jointly genotyped with GLnexus.
-- A practical comparison may later assess genotype concordance and effects on
-  high-level QC, population structure and genome-signature results.
-- The analysis starts from joint-called VCF/BCF; variant calling remains
-  upstream.
-- Chromosomal sequence should be selectable with a configurable contig
-  allowlist, while accommodating calls already restricted upstream.
-- The role and required/optional status of duplicate-marked alignments are
-  undecided.
-
-The exact callability-mask inputs and construction, alignment use, and the
-precise scope and controls for a future caller comparison remain open.
-
-## Caller comparison notes
-
-Discussion requested on 2026-12-15; these notes inform D-002 but do not select
-a caller:
-
-| Aspect | GATK HaplotypeCaller | FreeBayes |
-| --- | --- | --- |
-| Core idea | Identifies active regions, locally reassembles reads into candidate haplotypes using an assembly graph, then scores read/haplotype evidence and genotypes. | Uses haplotype observations from aligned reads over dynamic windows and a Bayesian model to infer genotypes/variants across samples. |
-| Common cohort workflow | Often runs per sample to produce reference-confidence gVCFs, followed by joint genotyping with GenotypeGVCFs. Check the actual Sarek configuration. | Can call multiple individuals together from their alignments and emit a joint VCF; this is not the same gVCF-plus-joint-genotyper workflow. |
-| Practical implication | The intermediate gVCFs can retain reference-confidence evidence used by GATK joint genotyping. A final variants-only VCF still does not enumerate every callable invariant base. | A variants-only output reports putatively polymorphic positions, not a genome-wide callable-reference track. Callability still needs separate evidence. |
-
-Both tools are haplotype-aware and probabilistic; the distinction is not
-"haplotype caller versus non-haplotype caller." They differ in how local
-haplotypes are generated/evaluated, how multi-sample evidence enters the
-calling workflow, and the resulting representations and annotations. Therefore
-the same samples may yield different records or genotypes. A VCF/BCF file
-format alone does not guarantee equivalent caller semantics or fields.
-
-If more than one caller is compared, use the same samples, reference, regions
-and, as far as possible, equivalent input evidence and filters. Check record
-representation (including multiallelic/complex variants), genotype and quality
-fields, missingness, allele-frequency spectrum and genotype concordance, then
-assess effects on QC, population structure and genome-wide/windowed signatures.
-Do not treat caller outputs as interchangeable or combine callsets without a
-defined harmonization and validation procedure. Tool throughput for cohorts in
-the thousands should be benchmarked separately; it cannot be settled from the
-model descriptions.
-
-References:
-
-- [GATK HaplotypeCaller documentation](https://gatk.broadinstitute.org/hc/en-us/articles/360037225632-HaplotypeCaller)
-- [GATK GenotypeGVCFs documentation](https://gatk.broadinstitute.org/hc/en-us/articles/13832766863259-GenotypeGVCFs)
-- [FreeBayes README](https://github.com/freebayes/freebayes/blob/master/README.md)
-- [Garrison and Marth, *Haplotype-based variant detection from short-read sequencing*](https://arxiv.org/abs/1207.3907)
 
 ## Decision record template
 

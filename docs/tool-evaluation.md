@@ -473,6 +473,36 @@ joint report did not request sample statistics. The VCF has 22 samples and
 substantial multiallelic content, while future datasets may contain
 thousands of samples. No runtime or memory benchmark is available.
 
+### Input validation strategy
+
+The optimal starting validator is the EBI/EVA
+[VCF validation suite](https://github.com/EBIvariation/vcf-validator),
+because it provides both the basic VCF standards checks and publication-
+oriented EVA compatibility. It checks lexical, syntactic and semantic
+consistency and includes a separate assembly checker against a reference
+FASTA. Enable evidence requirements and the GenBank contig requirement for
+EVA-preparation runs where applicable. A known assembly and assembly-report
+mapping are required; publication-readiness must not be inferred from a
+filename or accession string.
+
+Use the suite as the standards/submission layer, not as the only
+production check:
+
+- run bcftools for independent parsing, compressed/indexed access,
+  coordinate ordering and structural summaries;
+- run GATK `ValidateVariants` when the input was produced by GATK, for
+  GATK-aware and reference-aware strict checks;
+- keep project-specific production validation in a small typed contract
+  validator for sequence configuration, diploid GT representation, required
+  FORMAT fields, duplicate keys and shared SNP positions.
+
+This is preferable to developing a broad VCF parser or standards engine.
+Custom code should validate the project's scientific and operational
+contract, while invoking established tools for format, reference and
+submission rules. The first implementation should preserve separate
+pass/warn/fail results for standards validation, assembly validation,
+index/structural parsing and project-policy checks.
+
 ### Definitions for a comparable first review
 
 These are proposed definitions to test, not exclusion thresholds or final
@@ -601,14 +631,15 @@ Cross-metric joins must use stable sample IDs and explicit metric-specific
 eligibility; a shared sample ID does not imply that the metrics used the same
 marker set, mask or called-genotype denominator.
 
-The review output is a proposed, machine-readable decision record rather
-than an automatic exclusion or population assignment. It should distinguish
-reviewed sample exclusions, genotype and site masks, sequence or interval
-exclusions, population or batch assignments, and analysis-specific
-settings. Each setting should identify the affected view or analysis, exact
-threshold or predicate, source rationale, reviewer status and provenance.
-Allow the user to test a proposed threshold or mask on one or more
-downstream analyses and return sensitivity summaries before approval.
+The first review output is an interactive evidence report, not an approved
+or automatic exclusion, population assignment or downstream rerun system.
+It should distinguish candidate flags, proposed sample exclusions, genotype
+and site masks, sequence or interval exclusions, population or batch
+assignments, and analysis-specific settings. Retain exact threshold or
+predicate candidates, source rationale and provenance, but do not infer
+approval from report interactions. A machine-readable review-decision format
+is deferred until representative report results and post-QC analysis scope
+are known. It may later link approved settings to affected views and analyses.
 
 The downstream stage must consume the approved record and reproduce:
 
@@ -1338,6 +1369,37 @@ validation has yet been performed.
 
 
 
+## Future caller comparison: GATK HaplotypeCaller and FreeBayes
+
+GATK HaplotypeCaller and FreeBayes remain future comparison candidates rather
+than competing recommendations for the initial vertical slice. The primary
+GATK/Sarek joint-call path is established for implementation, while a later
+caller comparison may assess whether format, genotype and annotation
+differences change QC or downstream population-genomic results.
+
+| Aspect | GATK HaplotypeCaller | FreeBayes |
+| --- | --- | --- |
+| Core approach | Identifies active regions, locally reassembles reads into candidate haplotypes, and scores read/haplotype evidence for joint genotyping. | Uses haplotype observations from aligned reads over dynamic windows and a Bayesian model to infer variants and genotypes across samples. |
+| Common cohort workflow | Per-sample gVCFs followed by joint genotyping with GenotypeGVCFs; the actual Sarek configuration and intermediate settings must be checked. | Can call multiple individuals together from alignments and emit a joint VCF; this is not the same gVCF-plus-joint-genotyper workflow. |
+| Practical implication | gVCFs can retain reference-confidence evidence. A final variants-only VCF still does not enumerate every callable invariant base. | A variants-only output reports polymorphic positions rather than a genome-wide callable-reference track. Callability needs separate evidence. |
+
+Both tools are haplotype-aware and probabilistic; the difference is not simply
+"haplotype caller versus non-haplotype caller." They differ in local haplotype
+generation and evaluation, how multi-sample evidence enters the workflow, and
+the resulting representations and annotations. The same samples may therefore
+produce different records or genotypes. VCF/BCF format alone does not guarantee
+equivalent caller semantics or fields.
+
+A matched caller comparison should use the same samples, reference, sequence
+scope and, as far as possible, equivalent input evidence and read/analysis
+filters. Check representation, including multiallelic and complex variants,
+genotype and quality fields, missingness, allele-frequency spectrum and
+genotype concordance. Then assess effects on QC, PCA, relatedness and
+genome-wide/windowed signatures. Do not treat callsets as interchangeable or
+combine them without a defined harmonization and validation procedure.
+Benchmark throughput and memory separately for larger cohorts; caller choice
+cannot be settled from model descriptions alone.
+
 ## Sources
 
 - [Sarek output documentation, development version](https://nf-co.re/sarek/dev/docs/output)
@@ -1371,3 +1433,8 @@ validation has yet been performed.
 - [Lu et al., CHARR contamination estimation from homozygous-alternate reference reads](https://pmc.ncbi.nlm.nih.gov/articles/PMC10716339/)
 - [Zhang et al., ancestry-agnostic contamination estimation with VerifyBamID2](https://pmc.ncbi.nlm.nih.gov/articles/PMC7050530/)
 - [ANGSD site-frequency spectrum estimation](https://angsd.miraheze.org/wiki/SFS_Estimation)
+- [EVA VCF validation suite](https://github.com/EBIvariation/vcf-validator)
+- [GATK HaplotypeCaller documentation](https://gatk.broadinstitute.org/hc/en-us/articles/360037225632-HaplotypeCaller)
+- [GATK GenotypeGVCFs documentation](https://gatk.broadinstitute.org/hc/en-us/articles/13832766863259-GenotypeGVCFs)
+- [FreeBayes README](https://github.com/freebayes/freebayes/blob/master/README.md)
+- [Garrison and Marth, Haplotype-based variant detection from short-read sequencing](https://arxiv.org/abs/1207.3907)

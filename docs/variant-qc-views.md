@@ -327,13 +327,15 @@ and sample scopes. It must not present a threshold or outlier as a combined
 cross-metric finding unless the underlying joins and denominators are
 auditable.
 
-The interactive stage should write a machine-readable review decision that
-identifies, for each downstream use: sample exclusions, sequence or interval
-scope, site and genotype predicates, population assignments and the resolved
-view ID. The downstream workflow should consume that record and recompute
-affected allele counts, sample summaries, masks and biological analyses.
-Changing a display setting alone does not change downstream inputs; changing
-the resolved view or decision does.
+The first interactive QC report does not itself finalize a machine-readable
+review-decision format. If or when a downstream handoff is implemented, a
+review decision should identify, for each downstream use: sample exclusions,
+sequence or interval scope, site and genotype predicates, population
+assignments and the resolved view ID. The downstream workflow could then
+consume that record and recompute affected allele counts, sample summaries,
+masks and biological analyses. Changing a display setting alone should not
+change downstream inputs; changing the resolved view or approved decision
+should.
 
 Each later metric should name its required view and add only its own
 measurement-specific conditions. Reuse a resolved view only when its input,

@@ -143,3 +143,19 @@ fields, precise record and ploidy policies, and behavior on invalid or
 unsupported inputs. Evaluate these against representative future callsets,
 not only this example. Record input identity, caller and processing
 provenance with each derived view.
+
+Use the EVA VCF validation suite as the first standards and publication
+compatibility validator. The suite validates VCF lexical, syntactic and
+semantic consistency and has a reference-assembly checker. Enable its
+`--require-evidence` check when sample genotypes or frequencies are required;
+for an EVA-preparation run, also use `--require-genbank` with the exact
+assembly-report mapping, as applicable. EVA rules accept VCF 4.1, 4.2 or
+4.3 and require reference alleles to match a known reference assembly.
+
+Do not treat EVA validation as the complete project input contract: run
+bcftools independently for compressed/indexed parsing and structural checks,
+and optionally run GATK `ValidateVariants` for caller-aware strict checks
+when the input was produced by GATK. Preserve project-specific rules for
+record-bearing sequence configuration, diploid GT representation, duplicate
+keys, shared SNP positions, and required analysis fields. These rules should
+be thin schema/contract checks rather than a replacement standards validator.

@@ -892,6 +892,42 @@ silently classify relatives as duplicates. Benchmark representative
 20-100-sample and larger cohorts before committing to a full pairwise
 interactive output. No such validation has yet been performed.
 
+### Provisional conservative PLINK panel
+
+Use the [conservative PLINK base-view template](variant-qc-views.md#conservative-plink-base-view-template)
+for PCA and relatedness as a sensitivity and downstream-analysis view, not
+as raw descriptive genotype QC. It starts from the
+[raw diploid biallelic-SNP view](variant-qc-views.md#initial-view-raw-diploid-biallelic-snps)
+and adds only explicit site/genotype and missingness policies.
+
+The provisional site policy uses GATK SNP guidance: `QUAL >= 30`,
+`QD >= 2`, `FS <= 60`, `SOR <= 3`, `MQ >= 40`,
+`MQRankSum >= -12.5` and `ReadPosRankSum >= -8`. Existing caller `FILTER`
+states should be handled explicitly. These values are reference points, not
+validated truth thresholds for a novel taxon or another caller.
+
+Do not apply a universal FORMAT/DP or INFO/DP cutoff to this first panel.
+INFO/DP is pooled site evidence, not sample coverage, and FORMAT/DP is
+filtered, caller-dependent genotype evidence. Neither is a median alignment
+coverage metric. Use GQ 20 and GQ 30 as paired sensitivity candidates,
+masking calls that fail and preserving raw DP/GQ distributions. Missing
+annotations remain unavailable. Evaluate site missingness at 5%, 10% and
+20%; evaluate sample missingness only after review of the data, not as an
+automatic sample exclusion.
+
+For this panel, retain original VCF/BCF provenance and stable sample IDs;
+normalize and convert only explicit biallelic A/C/G/T SNP records; confirm
+sequence role and diploid analysis regions; stop on duplicate keys and
+exclude positions with distinct SNP keys; preserve allele REF/ALT order
+through PGEN/PVAR/PSAM conversion; recompute frequencies, AC/AN and all
+missingness summaries after masking; and retain raw and masked marker counts
+and pairwise jointly usable genotype counts.
+
+PCA and relatedness should begin with the same conservative panel, then
+apply separate analysis-specific MAC/MAF and LD policies. This makes quality
+review reusable without making PCA pruning or frequency conventions silently
+define kinship.
+
 ## PCA outlier review (candidate: hard-filtered biallelic SNPs)
 
 **Status:** Record PLINK 2 as an evidenced candidate for exploratory sample

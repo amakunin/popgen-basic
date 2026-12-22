@@ -437,6 +437,38 @@ genotype-calling scope and analysis stages.
   and relatedness remain separate marker/analysis choices and must not
   silently change the shared QC view.
 
+### D-020: Conservative shared panel for PCA and relatedness
+
+- **Status:** Working direction
+- **Date:** 2026-12-22
+- **Context:** PCA and relatedness both need false-positive-resistant
+  biallelic SNP inputs, while the raw biallelic-SNP view remains required
+  for descriptive QC. GATK site annotations and FORMAT/GQ provide quality
+  evidence, but pooled or genotype DP should not become a universal coverage
+  cutoff.
+- **Options considered:** Use the raw panel for every downstream analysis;
+  add one fixed DP/GQ/site filter immediately; or create a separate
+  conservative sensitivity panel with explicit GATK reference criteria and
+  open GQ/missingness parameters.
+- **Decision:** Create the provisional conservative shared panel documented
+  in [the variant-QC view contract](variant-qc-views.md#conservative-plink-base-view-template).
+  Starting site criteria are GATK SNP guidance with `QUAL >= 30`,
+  `QD >= 2`, `FS <= 60`, `SOR <= 3`, `MQ >= 40`,
+  `MQRankSum >= -12.5` and `ReadPosRankSum >= -8`. GQ 20 and GQ 30 and
+  site/sample missingness 5%, 10% and 20% are sensitivity values, not
+  selected defaults. No fixed INFO/DP or FORMAT/DP cutoff is adopted.
+- **Rationale:** GATK quality annotations address site and genotype evidence
+  more directly than a median-depth rule. Depth distributions are
+  dataset-dependent and need alignment/callability context. A shared
+  candidate panel reduces inconsistent quality choices between PCA and
+  relatedness while preserving raw and sensitivity views.
+- **Consequences and follow-up:** PCA and relatedness receive the same
+  conservative base policy, then apply their own MAC/MAF and LD policies.
+  Compare GQ and missingness sensitivities and record marker and joint-pair
+  denominators. Revisit FORMAT/DP or alignment-derived coverage as a separate
+  mask only if stability checks show a coverage-dependent failure. No sample
+  exclusion or downstream threshold is approved until interactive review.
+
 ## Open discussion
 
 | ID | Topic | Current state | What needs to be established |

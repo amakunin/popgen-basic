@@ -349,3 +349,73 @@ allele counts must be recomputed from the selected GTs; original joint-call
 INFO annotations are not automatically recalculated by subsetting. The
 algorithm for a quality-selected view, numerical thresholds, decision-record
 format and materialization strategy remain open.
+
+## Conservative PLINK base-view template
+
+This is a **provisional downstream-analysis sensitivity view**, not a change
+to the raw panel and not an established hard-filtering default. It prepares a
+strict but auditable panel for PCA and relatedness; it must be resolved and
+compared with the raw view before downstream use.
+
+```yaml
+policy: conservative-plink-biallelic-snp
+base_view: raw-diploid-biallelic-snps
+site_quality:
+  qual: keep_if_greater_equal 30
+  qd: keep_if_greater_equal 2.0
+  fs: keep_if_less_equal 60.0
+  sor: keep_if_less_equal 3.0
+  mq: keep_if_greater_equal 40.0
+  mq_rank_sum: keep_if_greater_equal -12.5
+  read_pos_rank_sum: keep_if_greater_equal -8.0
+  existing_filter: fail_only_explicitly_reviewed_fail_states
+  unavailable_annotation: no_pass_or_fail_assignment
+genotypes:
+  expected_ploidy: diploid
+  gq_primary_sensitivity: [20, 30]
+  dp: no_fixed_cutoff_pending_distribution_review
+  ad: no_fixed_support_cutoff_pending_distribution_review
+  failed_or_missing: missing
+missingness_sensitivity:
+  site_missing_rate: [0.05, 0.10, 0.20]
+  sample_missing_rate: [0.05, 0.10, 0.20]
+analysis_specific:
+  rare_variant: optional_mac_2_sensitivity
+  ld_pruning: [none, pruned]
+  population_or_founder_frequencies: recompute_on_final_samples
+```
+
+The GATK-inspired site criteria are reference points for the supplied
+HaplotypeCaller calls, not validated truth thresholds for another caller or
+taxon. The strict policy should:
+
+- apply a site criterion only when the annotation is available and valid;
+- treat an unavailable or non-finite value as unavailable, not passing;
+- retain the original `FILTER` values and distinguish `.` from `PASS`;
+- omit universal INFO/DP or FORMAT/DP cutoffs until coverage distributions
+  are reviewed;
+- mask eligible diploid calls failing the selected GQ predicate as missing;
+- retain source records and only exclude sites that fail the separate site
+  policy.
+
+GQ 20 and GQ 30 are sensitivity candidates, not adopted defaults. GQ does
+not replace FORMAT/DP or alignment coverage. DP and GQ may disagree on which
+calls need review, so both distributions should be preserved.
+
+Missingness should be evaluated separately at the site and sample level.
+The 5%, 10% and 20% values are sensitivity candidates, not defaults. Apply
+site filters only after the site policy and genotype mask are resolved, and
+apply sample exclusions only by explicit review. Recompute AC/AN, marker
+counts and per-pair joint-site counts after every change.
+
+Before approval, compare at least:
+
+1. raw GATK records versus the conservative site view;
+2. GQ 20 versus GQ 30 with each missingness candidate;
+3. MAC ≥2 versus a relaxed rare-marker policy for PCA and relatedness;
+4. LD-pruned versus unpruned markers;
+5. stability of PCA sample geometry and pairwise kinship/concordance.
+
+Do not convert a more stringent panel into a quality result or automatically
+exclude a sample. Escalate a sample only if several direct sample metrics,
+joint pairwise denominators and downstream sensitivity agree.

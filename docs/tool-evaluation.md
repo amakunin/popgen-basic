@@ -3,6 +3,8 @@
 **Status:** Working assessment, not a selection of tools or a complete QC
 specification. See [the decision log](decision-log.md) and
 [project outline](project-outline.md) for the agreed project framing.
+The [variant-input overview](variant-inputs.md) describes the observed
+joint VCF and gVCF representations separately from this tool assessment.
 
 ## Evaluation framework
 
@@ -288,6 +290,170 @@ and Ti/Tv-by-quality reports use biallelic SNPs. Undefined ratios appear as
   records cannot establish invariant-site callability or effective
   denominators for genome-wide diversity.
 
+## Variant-site QC and evidence for callability masks
+
+**Status:** Scope a descriptive baseline for all emitted records in the
+joint call set. GATK's generic hard filters are reference lines for review,
+not adopted filters. No new extraction, threshold assessment or tool
+benchmark has been performed here; threshold choice, downstream propagation
+and mask construction remain open.
+
+In the [planned pipeline](project-outline.md#human-review-and-interpretation),
+this baseline belongs to automated QC before interactive review. Its
+per-statistic tables and plots are review evidence, not a filtered callset or
+a callability mask. This extends the requirements-led evaluation in
+[D-010](decision-log.md#d-010-requirements-led-tool-evaluation); it does not
+select a tool or change the stage boundaries in
+[D-009](decision-log.md#d-009-iterative-analysis-stages-and-requirements).
+
+### Scope and interpretation
+
+The target includes novel taxa without curated truth sets or functional
+annotations. GATK's [hard-filtering guidance](https://gatk.broadinstitute.org/hc/en-us/articles/360035890471-Hard-filtering-germline-short-variants)
+is therefore a practical starting point for the current HaplotypeCaller
+joint calls, rather than a validated quality model. VQSR normally needs
+suitable training resources; distributions alone cannot identify true and
+false calls or establish sensitivity and specificity. No gene annotation or
+known-variant database is required for the proposed baseline.
+
+Use the complete joint VCF, all samples and all input contigs for the first
+baseline; retain its existing FILTER states, including `.`. This means all
+records actually supplied, not sequences absent from an upstream-restricted
+VCF. It does not override the pipeline's configurable analysis regions:
+where a selected sequence set is also summarized, identify it separately and
+retain its own counts. A site here is one original VCF record, not an ALT
+allele or a genomic base. Report separate
+biallelic SNP, multiallelic SNP and indel-only distributions, with mixed,
+symbolic or other records explicitly counted separately. Define the precise
+classification and account for every input record. Do not assign a mixed
+record both SNP and indel cutoffs without a separately justified policy.
+Record-level INFO annotations generally combine evidence across alleles:
+splitting a multiallelic record and repeating those values does not make
+them allele-specific. No record class is discarded by this comparison.
+
+Summaries cover **emitted variant records**, including their observed site
+depths, not all reference positions. They cannot establish invariant-site
+callability or a genome-wide accessibility mask. Regions with no records
+are not necessarily low quality or callable. The supplied VCF is unfiltered
+(`FILTER=.`), has 6,779,622 records and 22 samples, and contains substantial
+multiallelic content; the joint-call report above and the
+[separate MQ inspection](#inspection-of-supplied-gatk-outputs) provide
+partial baselines, not a complete annotation assessment.
+
+### Annotations to examine
+
+The following comparisons reproduce the directions and strict inequalities in
+GATK's [generic recommendations](https://gatk.broadinstitute.org/hc/en-us/articles/360037499012-I-am-unable-to-use-VQSR-recalibration-to-filter-variants).
+A dash means that source does not recommend that annotation for that class,
+not that the metric is unavailable or unimportant. Values exactly equal to a
+reference line do not match its expression.
+
+| Site annotation | Evidence described | SNP reference line | Indel reference line |
+| --- | --- | --- | --- |
+| `QD` | Variant confidence normalized by depth of samples contributing variant evidence | `< 2.0` | `< 2.0` |
+| `FS` | Fisher-test measure of strand bias | `> 60.0` | `> 200.0` |
+| `SOR` | Alternative strand-bias measure | `> 3.0` | `> 10.0` |
+| `MQ` | RMS read mapping quality at the site | `< 40.0` | — |
+| `MQRankSum` | Relative mapping qualities of ALT- and REF-supporting reads | `< -12.5` | — |
+| `ReadPosRankSum` | Relative read positions of ALT- and REF-supporting reads | `< -8.0` | `< -20.0` |
+| `InbreedingCoeff` | Cohort-level departure from expected genotype proportions | — | `< -0.8` |
+
+GATK notes that `InbreedingCoeff` requires at least 10 samples; inspect
+whether it is present and meaningful for each record, not just the total
+cohort size. Population structure, relatedness and ploidy complicate its
+interpretation in this setting. Rank-sum annotations can be absent when
+suitable REF- and ALT-supporting evidence is insufficient. Missing values
+are unavailable, not zero or passing. Check field headers, caller version
+and definitions before applying these lines to any other caller.
+
+Also summarize site `QUAL`, `INFO/DP`, and genotype missingness as
+complementary diagnostics, without implying GATK recommends a generic cutoff
+for them here. `QUAL` is site confidence, not genotype GQ; `INFO/DP` is
+caller-defined pooled site evidence, not median sample coverage or
+necessarily the sum of FORMAT/DP. Record the actual header definition.
+For missingness, count missing and partially missing GTs among eligible
+samples and retain numerator and denominator; make ploidy and eligibility
+explicit. An absent GT is not a reference call, and a zero denominator is
+undefined. Subsetting samples does not automatically make existing
+caller-produced INFO annotations describe the subset.
+
+### Baseline outputs and depth investigation
+
+For each annotation and record class, report eligible records, present,
+missing and invalid/non-finite values, and the denominator used for every
+summary. Plot full-range counts or empirical cumulative distributions,
+plus readable tail views with any truncation or transformation stated.
+Overlay applicable GATK reference lines; report both the number and
+percentage on the matching side among records with a usable value, alongside
+the number unavailable. Record per-annotation overlaps or combinations
+separately rather than adding failure counts as if they were disjoint.
+Keep existing FILTER states visible; a reference-line comparison is not a
+new FILTER assignment. Distinguish counts from normalized densities.
+
+The candidate pipeline output is an inspectable per-statistic table with
+scope, counts, denominators, missing-value handling and provenance, plus
+plots rendered from those summaries for QC review. Preserve input and sample
+identity, caller and tool versions, configuration and reference scope;
+the exact table schema, storage and plotting interface remain open. No
+population labels are required. If a field or metric is unavailable, report
+that explicitly without making the whole baseline look successful for that
+metric.
+
+For `INFO/DP`, inspect an adequately resolved distribution, empirical
+quantiles and both tails; the existing `bcftools stats` depth histogram has
+97.5% of records in its `>500` bin and cannot resolve this cohort's shape.
+The 5th/95th or 10th/90th percentiles can illustrate tail sizes, not label
+those proportions as erroneous or mandate their exclusion. State the
+quantile convention and how ties affect observed tail counts. A normal fit
+is at most an exploratory comparison: check skew, multimodality and fit
+against the empirical distribution before interpreting it. Pooled depth
+depends on sample number, coverage, caller and genomic composition; repeated
+sequence or copy-number variation may contribute high-depth tails. GATK
+discusses a dataset-specific upper depth filter for whole genomes, but its
+guidance is not a universal 5% or 10% rule and warns against transferring
+the same approach to exome capture.
+
+Compare distributions by record class and, where useful, contig and called
+allele-count or missingness bins, with counts and defined bin denominators.
+Consider paired views such as DP versus QD or MQ to expose relationships
+hidden by pooled plots. Interpret differences as hypotheses, not proof of
+artifacts: biological composition, chromosome type, cohort structure and
+calling behavior also change these distributions. Ti/Tv may be a
+complementary SNP diagnostic, but is not a truth set or a universal taxon
+benchmark.
+
+### Extraction candidates and bounded evaluation
+
+| Candidate | Contribution | Checks before selection |
+| --- | --- | --- |
+| [GATK VariantsToTable](https://gatk.broadinstitute.org/hc/en-us/articles/54698706144667-VariantsToTable) | Extract named site fields into a plotting table; its documented default retains `PASS` and `.` records. | Include filtered records explicitly when present; check missing-field representation, version, record classification and output size. Avoid splitting records for the primary record-level baseline. |
+| [bcftools query](https://samtools.github.io/bcftools/howtos/query.html) plus a streaming summarizer | Extract VCF fields and compute histograms, quantiles, completeness and GT missingness; bcftools is already used in the supplied report. | Verify header-defined field types, missing values, ploidy, record classifications and any streaming/quantile approximation. A custom summarizer must define and test each denominator. |
+| Existing `bcftools stats` report and separate MQ inspection | Reuse record counts, Ti/Tv and previously inspected MQ observations where provenance matches. | Insufficient for the requested annotation distributions and depth resolution; do not treat genotype-depth zeros from the existing stats command as zero coverage. |
+
+Before selecting a tool, inspect header declarations and completeness across
+the whole file, preserving chromosome, position, REF, ALT and FILTER along
+with the relevant values and provenance. Compare candidates on a small
+fixture containing missing annotations, FILTER states, exact cutoff values,
+multiallelic and mixed records, partial GTs and duplicate coordinates;
+reconcile record counts and a few independently checked quantiles and tail
+counts. Then benchmark a representative subset and a full streaming pass for
+runtime, memory and output size, and confirm the existing MQ counts against
+the separate inspection. Keep raw values or sufficient reproducible summaries
+and the input identity, caller and tool versions, commands, cohort and
+reference scope. Report unsupported or absent annotations explicitly.
+Evaluate scalability against the project's typical 20-100-sample cohorts and
+larger cohorts, where representative inputs are available; the supplied
+22-sample dataset alone does not establish support across the target envelope.
+
+This evaluation does not decide which quality cutoffs to apply, whether to
+remove sites, or how site evidence combines with invariant-site callability
+evidence. The [shared view contract](variant-qc-views.md) records how a
+defined variant selection connects to sample QC; quality policies and
+downstream use remain open. If samples are later excluded, distinguish statistics
+recomputed from the selected genotypes from original joint-call INFO values;
+do not relabel the latter as recomputed evidence. How such changes affect
+later results remains part of the deferred interaction design.
+
 ## Per-sample genotype QC: generation options
 
 **Provisional direction:** Compare `bcftools stats -s -` plus a streaming
@@ -311,7 +477,9 @@ thousands of samples. No runtime or memory benchmark is available.
 
 These are proposed definitions to test, not exclusion thresholds or final
 filter decisions. Apply them to an explicitly identified sample set and
-record set, and retain counts as well as ratios:
+record set, and retain counts as well as ratios. The working primary
+missingness input and its denominator are specified in the
+[raw biallelic-SNP view](variant-qc-views.md#initial-view-raw-diploid-biallelic-snps).
 
 | Metric | Proposed review summary | Important limitations |
 | --- | --- | --- |
@@ -588,8 +756,6 @@ callable fractions and downstream estimates. A correlation alone does not
 establish biological bias. Evaluate runtime and storage before making a
 genome-wide track a routine input or output. No such comparison or mask
 validation has yet been performed.
-
-## Variant-site QC and evidence for callability masks
 
 ## PCA outlier review (candidate: hard-filtered biallelic SNPs)
 

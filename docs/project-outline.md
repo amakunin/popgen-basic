@@ -85,6 +85,8 @@ Duplicate-marked alignments are available. The current joint variant calls use
 GATK HaplotypeCaller as implemented by Sarek, which is the primary option for
 now because it is the only approach currently available to run at scale.
 Per-sample gVCFs are also available as standard Sarek pipeline outputs.
+See [variant input format and analysis boundary](variant-inputs.md) for the
+inspected cohort VCF, gVCF distinction and open panel/input-contract questions.
 
 Potential alternative call products mentioned for evaluation are multisample
 FreeBayes calls generated outside Sarek, and, less likely, DeepVariant gVCFs
@@ -108,8 +110,9 @@ or out of scope remains undecided.
 
 ### Reference inventory and analysis regions
 
-The working direction is a reference inventory, distinct from analysis
-configuration, recording:
+The working direction is a reference inventory logically distinct from
+analysis choices, although both may be supplied in one sequence-level
+configuration file. Record:
 
 - Assembly accession and version where available, reference FASTA identity,
   and exact sequence IDs and lengths. Check shared IDs and available lengths
@@ -123,12 +126,21 @@ configuration, recording:
 - Biological annotations where known, such as autosome or X/Y/Z/W, and the
   presumed sex-determination system, with supporting evidence or uncertainty.
   Do not silently infer biological roles from sequence names.
+- Inclusion in named analyses and evidence or uncertainty for the chromosome
+  role. Within the diploid scope, an autosome role implies expected ploidy 2;
+  that assumption is not proof of uniform biological ploidy throughout the
+  sequence. Other roles do not automatically imply diploidy for every sample.
 
 Analyses may use named sequence sets, individual regions, or sets of regions.
 Record their exact membership or intervals and the reference version alongside
 results and relevant denominators. Validate sequence IDs, coordinates and
 bounds, and make conversions between coordinate conventions explicit.
-The inventory format, sources and review mechanism remain open.
+Allow reviewed interval exclusions for known within-sequence exceptions;
+unknown exception locations must remain visible as uncertainty. The file
+format, metadata sources and review mechanism remain open. Sequences with VCF
+records require an explicit include/exclude decision; reference sequences
+without VCF records need no per-sequence configuration. Absence of variant
+records is not evidence that a sequence is uncallable.
 
 Sex calling from coverage is a possible analysis, not a guarantee of
 sex-chromosome genotype support. Sex chromosomes can be hemizygous in some
@@ -158,7 +170,12 @@ the assumptions for each taxon.
 
 1. **Input and variant QC:** sample/site missingness, depth, genotype quality,
    allele balance, heterozygosity, rare variants, mapping concerns, and
-   supported checks for duplicates, relatives, swaps or contamination.
+   supported checks for duplicates, relatives, swaps or contamination. For
+   variant sites, the initial automated QC scope includes distributions of
+   available joint-call annotations across all supplied records, with GATK
+   hard-filter recommendations shown as reference lines for the current
+   caller, not applied as decisions. See the
+   [site-QC evaluation](tool-evaluation.md#variant-site-qc-and-evidence-for-callability-masks).
 2. **Accessibility and callability:** sample-specific and shared callable
    regions, windows and denominators, with depth and missingness summaries.
 3. **Population structure:** exploratory allele-frequency summaries,
@@ -184,7 +201,13 @@ The current working direction is a three-stage, iterative cycle:
    or unavailable, including for empty or very small inputs, and input
    validity requirements still apply. Report these limitations explicitly.
    Exploratory PCA may inform review when feasible, but is not required for
-   QC to complete.
+   QC to complete. The proposed site-QC baseline summarizes the full supplied
+   joint callset, preserving existing FILTER states and identifying its sample
+   and contig scope; any selected-sequence summary has a separate denominator.
+   Its tables and plots support review without automatically filtering sites.
+   [Reusable variant views](variant-qc-views.md) connect explicit site and
+   genotype policies to sample-QC metrics; the primary missingness view uses
+   a reviewed diploid biallelic-SNP panel without new quality filters.
 2. **Interactive evaluation** reviews flags and evidence for accessibility,
    records any exclusions and their reasons, and establishes the mask choices
    for downstream use. Population assignments are optional and require
@@ -302,6 +325,14 @@ population assignments are available, a differentiation measure;
 include callability/missingness in window summaries; preserve configuration,
 exclusion decisions and provenance; and work locally and on the target LSF
 environment.
+
+The proposed site-QC portion of the QC phase is to evaluate annotation
+availability and extraction, then produce reproducible distribution summaries
+and review plots with counts, denominators and provenance. A bounded fixture
+and representative-scale benchmark precede tool selection. The baseline uses
+emitted records only; its output is not itself a callable-genome mask.
+Threshold choice, downstream use and mask construction remain separate,
+unsettled work.
 
 ## Questions not settled by the outline
 

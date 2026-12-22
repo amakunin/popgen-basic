@@ -1,0 +1,233 @@
+# Variant-QC views for sample QC
+
+**Status:** Working scientific contract, not an implemented schema or a
+tool selection. This connects the observed [variant inputs](variant-inputs.md)
+to the [QC evaluation](tool-evaluation.md#variant-site-qc-and-evidence-for-callability-masks).
+The initial agreement covers raw biallelic-SNP missingness; thresholds and
+other metrics' policies remain open.
+
+## Shared view contract
+
+A **view** specifies a sample set, a set of original variant records and a
+genotype policy. Variant QC first summarizes the complete supplied callset;
+its aggregate plots and distributions alone cannot identify the records or
+genotypes a sample metric must use. A shared selection/masking step can then
+produce a view descriptor and a reproducible record selection or materialized
+data. Its consumer must reference that exact resolved view, not independently
+interpret a label such as "high quality."
+
+| Contract element | What must be recorded |
+| --- | --- |
+| Identity and provenance | A unique resolved view ID; immutable input callset identity, reference identity, sample IDs or an identifiable sample-set artifact, software versions and effective configuration. |
+| Sequence and ploidy scope | The reviewed named sequence set and its exact membership, reference version and evidence/uncertainty for applying a diploid analysis to those samples and regions. |
+| Site policy | Record-type criteria, region and existing FILTER treatment, normalization and multiallelic policy, duplicate-record handling, and any site-quality or cohort-derived predicates with their definitions and missing-value behavior. |
+| Genotype policy | Expected ploidy, which original calls are missing, any masking criteria and how absent/invalid fields are handled. Distinguish original missing calls from calls masked by the policy. |
+| Selection and counts | An identifiable record set or reproducible selector tied to the exact input; counts of input, eligible and excluded records with reasons, including existing FILTER states. Specify whether reason counts overlap so totals can be reconciled. Preserve duplicate occurrences according to the resolved policy. |
+| Consumer | Metric name and definition, resolved view ID, sample IDs, supporting counts and denominators where applicable, and undefined/error status; retain any additional metric-specific requirements. |
+
+These are logical requirements, not prescribed file formats. A descriptor can
+reference the original indexed callset and a reproducible selector; a
+separately written VCF/BCF or mask is optional if a consumer can reproduce
+the same view. If records are identified by coordinates and alleles, also
+disambiguate duplicate occurrences against the exact input; coordinates alone
+are not a unique key. Record counts and reasons must make the selected scope
+auditable.
+
+## Initial view: raw diploid biallelic SNPs
+
+The following is a **policy template**, not an executable configuration or
+resolved view ID. Values marked `unresolved` must be supplied and validated
+before this view is produced:
+
+```yaml
+policy: raw-diploid-biallelic-snps
+view_id: unresolved             # unique ID after resolving this template
+input_callset: unresolved       # exact joint VCF/BCF identity
+reference: unresolved           # exact reference identity
+samples: all-input-samples
+sequences: unresolved           # configured common diploid sequence set
+excluded_intervals: unresolved  # explicit set, possibly empty, and provenance
+record_selection: unresolved    # identifiable set or reproducible selector
+site_selection:
+  representation: original-records
+  alleles: one-ref-one-alt-distinct-acgt
+  split_multiallelic: false
+  existing_filter: retain-all-states
+  additional_site_quality_filters: none
+  site_missingness_filter: none
+  duplicate_key_policy: error
+  different_snp_keys_at_same_position: exclude_all
+genotypes:
+  expected_ploidy: diploid
+  additional_mask: none
+```
+
+In this template, REF and the sole ALT must each be one A/C/G/T base and
+must differ, compared case-insensitively. Exclude ambiguous alleles,
+multiallelic records, indels, `*` and symbolic alleles; do not split
+multiallelics. Use the same reviewed record set for every included sample.
+Retain all existing FILTER states, including `.` and previously filtered
+records, without relabelling them as `PASS`. No MAF, LD, site-missingness or
+new quality filter is applied.
+
+### Sequence configuration
+
+The user supplies sequence-level chromosome roles and inclusion in named
+analyses, alongside available annotations. Reference inventory facts and
+analysis choices remain logically distinct even if supplied in the same file.
+For this diploid workflow, a user-designated autosome implies expected
+ploidy 2 for the cohort; no separate ploidy value or status field is needed
+for it. Retain the source and uncertainty of the role assignment in run
+provenance. Do not infer that an X, Y, Z, W or unknown-role sequence is
+diploid in every sample merely from its role or encoded GTs.
+
+Every sequence with records in the joint VCF/BCF needs an explicit
+include/exclude decision; a record-bearing sequence absent from the
+configuration must fail validation rather than disappear silently. Explicitly
+excluded sequences need no chromosome role for this metric; included
+sequences must satisfy its diploidy requirements. Reference
+sequences with no VCF records need no per-sequence configuration, even if
+declared in the VCF header. Their absence from a variants-only file does not
+establish that those sequences were uncalled or uncallable. Preserve the
+reference and VCF identities, selected sequence set and counts of records
+excluded by configuration. Determine record-bearing sequences over the whole
+input, using a complete scan or a verified index; checking only selected
+regions would miss unconfigured records.
+
+Reviewed interval exclusions may remove known exceptions within a sequence
+from the common panel. Record their reference identity, coordinates,
+coordinate convention and provenance, and validate IDs and bounds. For
+biallelic SNPs, test the SNP position against each exclusion interval; an
+excluded position contributes to no sample's denominator. An empty exclusion
+set must not imply that no biological exceptions exist. If exception
+coordinates are unknown, retain a visible uncertainty warning. A requested
+but unavailable or invalid interval set is an error, not an empty set.
+
+Validate called genotypes and allele indexes; two encoded GT alleles do not
+prove biological diploidy. Do not silently coerce non-diploid or invalid
+calls to diploid calls or ordinary missingness. Report unsupported inputs
+and the affected metric as unavailable until resolved.
+
+For the example cohort, the user reports that joint calling was restricted
+to the three chromosomal sequences below, excluding mitochondrial and
+non-chromosomal sequences. The user proposes treating all three as
+**autosomes** for this analysis; this is a provisional role assignment, not
+an independently validated biological classification. The diploid
+expectation follows from that role:
+
+| Sequence | Chromosome role | Expected ploidy for this analysis | Biallelic SNP candidates |
+| --- | --- | ---: | ---: |
+| `OY974082.1` | Autosome, provisional | 2 | 2,038,135 |
+| `OY974083.1` | Autosome, provisional | 2 | 1,434,833 |
+| `OY974084.1` | Autosome, provisional | 2 | 1,453,798 |
+
+The user reports a sex-determination locus on one chromosome, not spanning
+the whole chromosome; its sequence and interval coordinates have not been
+provided. Do not infer its location or assume a particular ploidy there.
+Until coordinates and an exclusion are supplied, the provisional sequence
+settings include the full called portions of these three sequences, with
+that uncertainty reported. The candidate total is 4,926,766 original
+biallelic A/C/G/T SNP records. This is not a validated final panel count:
+reference, genotype and any later interval checks still need to run.
+
+For illustration, a configuration could describe the three record-bearing
+sequences as follows. The name and accession were supplied by the user; the
+actual reference file still needs to be identified and checked. This is not
+a finalized file schema:
+
+```yaml
+reference:
+  name: idSylCinc2.1
+  assembly_accession: GCA_963854165.1
+  reference_file_identity: unresolved
+sequences:
+  OY974082.1:
+    chromosome_role: autosome
+    include_in: [raw-snp-missingness]
+  OY974083.1:
+    chromosome_role: autosome
+    include_in: [raw-snp-missingness]
+  OY974084.1:
+    chromosome_role: autosome
+    include_in: [raw-snp-missingness]
+role_provenance: "user-proposed autosome assignments; provisional"
+interval_exclusions: []          # none provided, not proof of no exceptions
+exception_locations: unknown
+```
+
+### Duplicate and shared-position policy
+
+Apply these rules to original biallelic SNP candidates after selecting
+sequences and excluding configured intervals, before any sample metric:
+
+1. Define a record key as exact sequence ID, position, REF and ALT, comparing
+   the A/C/G/T alleles case-insensitively. If a key occurs more than once,
+   **stop and report the duplicate**; do not silently retain or collapse
+   records, even if they are identical. The affected view and metric are
+   unavailable until the input or policy is resolved.
+2. Among the remaining candidates, if two or more distinct keys share a
+   sequence and position, **exclude all candidate SNP records at that
+   position** and report the positions and excluded-record counts. Other
+   record classes at the same position do not by themselves trigger this
+   rule.
+
+Record counts at each step and the duplicate/shared-position findings with
+the view. These checks do not claim that excluded sequences or other record
+classes are duplicate-free. A scan of the example joint VCF found no repeated
+positions among its 6,779,622 records, so neither conflict rule excludes
+records in that input before any interval exclusions.
+
+### Consumer: per-sample raw missingness
+
+For each sample, consume this resolved view and report:
+
+- **Denominator:** the number of eligible records in the view, before any
+  genotype mask.
+- **Numerator:** records with a fully missing GT (`.`, `./.` or `.|.`) or
+  partially missing diploid GT such as `0/.` or `0|.`. Complete phased and
+  unphased diploid GTs are called. A missing GT is still missing even if DP
+  or GQ is present. `GT` must be available in FORMAT; if it is absent,
+  report the affected metric as unavailable rather than assuming a call.
+- **Value:** numerator divided by denominator; zero eligible records gives
+  an undefined value, not zero. Retain the sample ID, counts, resolved view
+  ID and status.
+
+This is missingness among selected emitted variant records, not genome-wide
+callability. No population labels are needed and the metric does not itself
+exclude samples.
+
+For example, consider these original records in an already reviewed diploid
+sequence set with no duplicate keys:
+
+| Position | REF | ALT | FILTER | Sample A GT | Sample B GT |
+| --- | --- | --- | --- | --- | --- |
+| 10 | A | G | `.` | `0/0` | `./.` |
+| 20 | C | T | `PASS` | `0/.` | `1/1` |
+| 30 | G | A | `LowQual` | `0/1` | `.\|.` |
+| 40 | T | C,A | `.` | `1/2` | `0/0` |
+| 50 | A | C | `.` | `0/1` | `0/0` |
+| 50 | A | G | `.` | `0/0` | `0/1` |
+
+The view retains the first three records regardless of FILTER, excludes the
+fourth as multiallelic and excludes both records at position 50. A consumer
+referencing this resolved view reports 1/3 missing for sample A and 2/3 for
+sample B. Neither the `LowQual` record nor the partial GT disappears from
+the raw denominator. Repeating an identical key instead would stop view
+generation rather than remove or deduplicate it.
+
+## Reuse and change
+
+Each later metric should name its required view and add only its own
+measurement-specific conditions. Reuse a resolved view only when its input,
+sample set, record selection, genotype policy and ploidy scope match. For
+example, a later PCA panel may add reviewed quality criteria and LD pruning;
+it is a different view. Keep the raw view available when comparing a
+quality-selected or genotype-masked alternative, and label their distinct
+denominators.
+
+A sample-set, sequence, site or genotype-policy change creates a distinct
+resolved view and requires recomputation of affected metrics. Cohort-derived
+allele counts must be recomputed from the selected GTs; original joint-call
+INFO annotations are not automatically recalculated by subsetting. The
+algorithm for a quality-selected view, numerical thresholds, decision-record
+format and materialization strategy remain open.

@@ -172,12 +172,21 @@ genotype-calling scope and analysis stages.
   discriminating sample-level metric in that cohort, duplicate rates with
   incompatible denominators across tools, and an error rate that is a
   comparative proxy rather than a divergence estimate; see the tool
-  evaluation. The remaining metrics, thresholds, selected tools and spike
-  design remain open.
+  evaluation. The next scoped evaluation (2026-12-22) is a dataset-wide
+  variant-site baseline for automated QC, using available joint-call
+  annotations and GATK's generic hard-filter recommendations as comparison
+  lines, not automatic filters. Examine empirical depth tails as descriptive
+  evidence rather than assuming a normal distribution or a fixed exclusion
+  fraction. The [site-QC evaluation](tool-evaluation.md#variant-site-qc-and-evidence-for-callability-masks)
+  records proposed outputs, candidate tools and validation. This is a
+  working scope, not a tool selection or evidence that extraction has run.
+  Site thresholds, quality-filter interaction with downstream analyses,
+  callability-mask construction, remaining metrics and spike design remain
+  open.
 
 ### D-011: Reference inventory and analysis regions
 
-- **Status:** Working direction
+- **Status:** Working direction; refined by D-013 and D-015
 - **Date:** 2026-12-22
 - **Context:** The main use case is chromosome-level INSDC references,
   potentially containing organelles and unplaced scaffolds as well as
@@ -212,12 +221,118 @@ genotype-calling scope and analysis stages.
     inference and sex-chromosome regions enter the initial analysis scope.
   - Reference: [NCBI genome sequence report](https://trace.ncbi.nlm.nih.gov/datasets/docs/v2/reference-docs/data-reports/genome-sequence/).
 
+### D-012: Shared variant views for sample QC
+
+- **Status:** Working direction
+- **Date:** 2026-12-22
+- **Context:** Different sample-QC metrics may need the same variant panel or
+  different site and genotype policies. Aggregate variant-QC plots alone do
+  not define the records consumed by a metric.
+- **Options considered:** A universal filtered callset; independent filtering
+  inside each metric; reusable, explicitly described views with
+  metric-specific requirements.
+- **Decision:** Define reusable variant views with separate site and genotype
+  policies, and have metrics reference the resolved view they consume. Use a
+  reviewed diploid biallelic-SNP record panel for the primary raw per-sample
+  missingness comparison, without new site-quality, genotype or
+  site-missingness filters. Keep a separate quality-selected comparison
+  possible once its policy is reviewed.
+- **Rationale:** A shared contract avoids duplicated, inconsistent selection
+  while allowing analyses with different requirements to use different views.
+  The raw baseline keeps sample missingness visible rather than filtering it
+  away.
+- **Consequences and follow-up:** The
+  [view contract](variant-qc-views.md) defines required provenance,
+  selection, counts and missingness semantics. Review sequence roles and
+  biological ploidy and validate the representation before resolving the
+  template. D-013 records the sequence configuration and D-014 records
+  duplicate handling. Missingness is among emitted variant
+  records, not genome-wide callability. Quality thresholds, policies for
+  other metrics, implementation, output format and materialization remain
+  open.
+
+### D-013: Sequence-level analysis configuration
+
+- **Status:** Working direction; refined by D-015
+- **Date:** 2026-12-22
+- **Context:** The user wants to provide ploidy per sequence ID together with
+  other sequence annotations and inclusion in analyses. Ploidy or biological
+  roles may be uncertain or vary within a sequence.
+- **Options considered:** Assume diploidy from GT encoding or sequence names;
+  require fully known biological roles; accept an explicit sequence-level
+  configuration with recorded assumptions and reviewed interval exclusions.
+- **Decision:** Accept user-supplied sequence-level expected ploidy,
+  annotations and named-analysis inclusion. Keep reference inventory facts and
+  analysis choices logically distinct, while allowing them in the same file.
+  Permit reviewed exclusions for known within-sequence exceptions; record
+  unresolved intervals and provisional ploidy as warnings.
+- **Rationale:** An explicit user-supplied scope supports non-model references
+  without silently declaring all sequences autosomal or assuming that a
+  chromosome-wide setting proves uniform biological ploidy.
+- **Consequences and follow-up:** For the example cohort, the user reports
+  that joint calling covered only three chromosomes, with non-chromosomal and
+  mitochondrial sequences excluded upstream. Their autosomal/sex roles are
+  unknown; configure all three as provisionally diploid for raw SNP
+  missingness. A sex-determination locus is on one, but not the full
+  chromosome; its location is unknown. No interval is excluded on that basis
+  until coordinates are supplied, and the assumption must remain visible.
+  See [sequence configuration](variant-qc-views.md#sequence-configuration).
+  File schema, sources and review mechanism remain open.
+
+### D-014: Raw SNP panel record conflicts
+
+- **Status:** Working direction
+- **Date:** 2026-12-22
+- **Context:** Multiple VCF records can represent the same variant key or
+  distinct biallelic SNPs at one position, affecting record-based missingness.
+- **Options considered:** Retain all records; collapse duplicates; stop on
+  repeated keys and exclude positions with distinct SNP keys.
+- **Decision:** Within the candidate raw SNP panel, stop and report any
+  repeated sequence/position/REF/ALT key, including identical records. At a
+  position with multiple distinct biallelic SNP keys, exclude all candidate
+  SNP records at that position and report the exclusion.
+- **Rationale:** Repeated keys require explicit resolution, while excluding
+  shared positions prevents counting the same locus more than once without
+  trying to reconstruct a multiallelic call.
+- **Consequences and follow-up:** The
+  [conflict policy](variant-qc-views.md#duplicate-and-shared-position-policy)
+  defines scope and order. The inspected joint VCF has no repeated positions;
+  validate the behavior on a controlled fixture and other inputs. These rules
+  do not define normalization or duplicate handling for unrelated record
+  classes and analyses.
+
+### D-015: Role-derived ploidy and configuration scope
+
+- **Status:** Working direction; refines D-011 and D-013
+- **Date:** 2026-12-22
+- **Context:** The user proposed deriving ploidy from chromosome role and
+  avoiding per-sequence configuration for potentially hundreds of reference
+  contigs absent from the joint callset.
+- **Options considered:** Explicit ploidy and status for every reference
+  sequence; role-derived ploidy for the diploid analysis with configuration
+  limited to sequences that have VCF records.
+- **Decision:** In the diploid workflow, a user-designated autosome implies
+  expected ploidy 2; retain the assignment's provenance and uncertainty
+  rather than requiring separate ploidy and status fields. Require an
+  explicit include/exclude decision for each sequence with VCF records and
+  report an error for an unconfigured record-bearing sequence. Reference
+  sequences without VCF records need no per-sequence configuration.
+- **Rationale:** This reduces redundant input while avoiding silent loss of
+  variant records. Absence of VCF records is not a callability determination.
+- **Consequences and follow-up:** For the example, the user supplies assembly
+  name `idSylCinc2.1` and accession `GCA_963854165.1` and proposes treating
+  all three record-bearing chromosomes as autosomes. Treat these roles as
+  provisional and retain the unresolved sex-determination-locus warning;
+  verify the actual reference file identity. Other chromosome roles do not
+  by themselves establish diploidy across the cohort. See the
+  [sequence configuration](variant-qc-views.md#sequence-configuration).
+
 ## Open discussion
 
 | ID | Topic | Current state | What needs to be established |
 | --- | --- | --- | --- |
 | D-001 | Intended users and deliverable | Working direction recorded 2026-12-15 (see Decisions) | Who beyond the author runs it and with what expertise; form of the review step; whether reports or reusable tables are the primary end product |
-| D-002 | Target dataset envelope and input contract | Partially specified; D-011 adds a reference inventory and analysis-region direction | Clarify inventory sources and format, sex-chromosome scope, callability-mask inputs/methods, alignment role, caller comparison and any explicit cohort upper bound |
+| D-002 | Target dataset envelope and input contract | Partially specified; D-011 and D-013 cover reference inventory and sequence configuration | Clarify inventory sources and format, sex-chromosome scope, callability-mask inputs/methods, alignment role, caller comparison and any explicit cohort upper bound |
 | D-003 | Initial analysis scope | Open; D-009 records the incomplete-run policy, and D-010 starts coverage-metric evaluation | Which outputs are must-haves versus later/optional; per-analysis requirements and communication of incomplete runs |
 | D-004 | Execution and software distribution | Linux/LSF is required; Singularity and a Nextflow LSF config are reported available, but site-specific details remain open | Confirm LSF resource and shared-storage conventions, image pull/cache behavior, and Conda availability on compute nodes |
 | D-005 | Data governance and sharing | Open | Whether metadata or outputs have access, privacy, location-sensitivity or retention constraints |

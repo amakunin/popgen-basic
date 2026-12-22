@@ -593,9 +593,323 @@ validation has yet been performed.
 
 ## PCA outlier review (candidate: hard-filtered biallelic SNPs)
 
+**Status:** Record PLINK 2 as an evidenced candidate for exploratory sample
+review, not a final tool selection or an automatic exclusion procedure.
+The alternatives below are documentation-based candidates, not locally
+validated replacements. Reuse suitable upstream PCA
+outputs when their sample set, marker set and provenance match the intended
+review.
+
+### Purpose and input scope
+
+PCA summarizes genetic variation among samples. Separation can reflect
+population structure, relatives or duplicates, technical effects, or unusual
+samples; it does not by itself diagnose contamination, mislabelling or poor
+quality. Review positions alongside coverage, missingness, heterozygosity,
+relatedness and available biological and batch metadata before making
+decisions.
+
+The proposed starting input is high-quality biallelic diploid SNPs with
+explicit genotype/site filters and a recorded reference-region selection.
+Remove very-low-frequency variants and evaluate LD pruning so that a few
+linked regions do not dominate the axes. Thresholds, chromosome scope and
+small-cohort sensitivity remain to be agreed; the example settings below
+are provenance, not recommended defaults. `--allow-extra-chr` accepts
+nonstandard contig names but does not establish that they are autosomes.
+
+### MAC/MAF and small-cohort sensitivity
+
+With 22 fully called diploid samples, one minor allele copy has frequency
+1/44 = 2.27%, so `--maf 0.01` retains singletons. Prefer an explicit, optional
+**minimum minor allele count (MAC)** over automatically adjusting MAF:
+MAC >=2 excludes singletons while retaining doubletons that meet the other
+filters. If both MAC and MAF thresholds are configured, require both.
+Calculate counts from called alleles in the selected PCA samples, with the
+sample/founder policy recorded; missing calls change the frequency denominator.
+
+Apply this proposed filter after sample selection and before PCA-panel LD
+pruning, not silently to every downstream analysis. Recalculate counts and
+rebuild the affected panel when samples change. Compare MAC >=2 against the
+current panel before selecting a default; no such comparison has been run.
+This reduces sensitivity to rare variants but does not eliminate sampling
+uncertainty: the same small cohort supplies the frequencies used for PCA
+centering and scaling. Many markers do not make each site's frequency
+precise. Cohort-frequency PCA remains useful for exploration; neither MAC
+filtering nor switching software guarantees population-representative axes.
+
+### Inspection of the supplied run
+
+The local [example results](../work/popgenetics_sylvicola_cinctus/) contain
+a completed PCA of the same 22-sample cohort. The
+[QC summary](../work/popgenetics_sylvicola_cinctus/qc/cohort_snps.qc_summary.tsv),
+[run parameters](../work/popgenetics_sylvicola_cinctus/pipeline_info/params_2026-12-22_09-09-52.json)
+and [PCA log](../work/popgenetics_sylvicola_cinctus/pca/cohort_snps.pca.log)
+record:
+
+| Stage or setting | Observed value |
+| --- | --- |
+| Input PLINK panel | 4,926,766 variants; 22 samples |
+| Sequential genotype QC | `--geno 0.1`, then `--mind 0.1`, then `--maf 0.01` |
+| Post-QC panel | 4,627,585 variants; all 22 samples retained |
+| LD pruning | PLINK 1.9 `--indep-pairwise 50 5 0.2` (50-variant window, 5-variant step, r-squared threshold 0.2) |
+| PCA panel | 575,192 retained variants; 22 samples, all recorded as founders |
+| PCA engine | PLINK v2.00a5.10LM, 64-bit Intel, 5 January 2024 |
+| PCA settings | Exact `--pca 10 scols=fid,maybesid`; `--allow-extra-chr`; no explicit chromosome subset |
+| Resources in the PCA log | 1 thread; 6,144 MiB requested workspace; completion within the logged one-second interval |
+
+These are panel-level observations, not verification of the upstream VCF
+hard-filtering, biallelic SNP selection or VCF-to-PLINK conversion. The
+reported completion interval excludes preceding QC, pruning and conversion
+and is not an end-to-end benchmark.
+
+The [PC1/PC2 plot](../work/popgenetics_sylvicola_cinctus/pca/plots/cohort_snps.pca_PC1_PC2_by_FID.png)
+appears to show one isolated point on PC1. However, the
+[sample scores](../work/popgenetics_sylvicola_cinctus/pca/cohort_snps.pca.eigenvec)
+resolve **three nearly overlapping samples**, rather than a single sample:
+
+| IID | PC1 | PC2 |
+| --- | ---: | ---: |
+| `7784STDY16508935_7784STDY16508935` | -0.533339 | -0.0311761 |
+| `7784STDY16508941_7784STDY16508941` | -0.534143 | -0.0309098 |
+| `7784STDY16508943_7784STDY16508943` | -0.532376 | -0.0307772 |
+
+The other 19 samples have PC1 scores from 0.0346963 to 0.119343. This is a
+separated group for review, not evidence that these three samples should be
+removed or that they are duplicates. All supplied population labels are `0`,
+so colouring by population provides no biological explanation. The separate
+k-means view uses user-selected K=4 on standardized PC1/PC2, seed 42 and
+50 initializations; those assignments are not independently validated
+populations or outlier calls.
+
+The displayed PC1 11.98% and PC2 10.73% are shares of the **ten supplied
+eigenvalues**, not percentages of the full genetic variance. Preserve that
+denominator in any reused scree plot or axis labels.
+
+### Exact PLINK implementation and the small-cohort safeguard
+
+The inspected [subworkflow](../work/popgenetics/subworkflows/local/plink_qc_pca/main.nf)
+applies QC with PLINK 2, prunes and extracts markers with PLINK 1.9, then converts the
+retained binary panel to PLINK 2 `.pgen/.pvar/.psam`. Its locally modified
+[PCA module](../work/popgenetics/modules/nf-core/plink2/pca/main.nf) estimates
+frequencies on that panel before running PCA. The two successful commands,
+as recorded in the supplied logs, are:
+
+```sh
+plink2 --pfile cohort_snps.pruned --freq \
+    --allow-extra-chr --memory 6144 --threads 1 \
+    --out cohort_snps.pruned.freq
+
+plink2 --pfile cohort_snps.pruned \
+    --read-freq cohort_snps.pruned.freq.afreq \
+    --pca 10 scols=fid,maybesid \
+    --allow-extra-chr --memory 6144 --threads 1 \
+    --out cohort_snps.pca
+```
+
+The [frequency log](../work/popgenetics_sylvicola_cinctus/pca/cohort_snps.pruned.freq.log)
+confirms founder-only estimation on the same 22 samples and 575,192 variants;
+the PCA log confirms loading frequencies for all 575,192 variants. These
+are pooled PCA-panel frequencies, not the pipeline's separate
+population-stratified frequency output.
+
+PLINK 2's documented safeguard explains the reported problem: operations
+requiring reliable allele frequencies normally fail without `--read-freq`
+when fewer than 50 founders are available for internal estimation. This is
+**not a mathematical minimum of 50 samples for PCA**, nor a popgenetics
+configuration requirement. The original failing log is not supplied, so its
+exact invocation has not been reconstructed; the successful logs and official
+documentation support this explanation.
+
+Explicit `--freq` followed by `--read-freq` allows this run to complete, but
+estimating on the same small cohort does not add information or resolve
+frequency uncertainty. PLINK recommends frequencies from an appropriate
+larger, similar-population reference dataset where available. Record the
+frequency source and founder/sample membership rather than treating successful
+execution as validation. The generated `.afreq` is not present in the copied
+PCA results; retain it with both logs for a reproducible implementation.
+
+### Alternative tools and provisional assessment
+
+| Candidate | Main benefit | Fit and caveats for this cohort |
+| --- | --- | --- |
+| **SNPRelate (R/Bioconductor)** | Established genotype PCA with exact computation, SNP/sample selection, loadings and variance proportions; PLINK/VCF import into GDS. | First independent implementation to compare with PLINK 2. Adds R/GDS infrastructure; explicitly match missingness filters and chromosome scope rather than accepting autosome defaults. |
+| **EIGENSOFT / smartpca** | Population-genetics PCA with SNP loadings, reference-panel projection and a PCA-of-missingness diagnostic. | Disable automatic outlier removal with `numoutlieriter: 0` for review-first use. Requires format/configuration work and adjustment of human chromosome defaults; ordinary PCA can still reflect relatives. |
+| **scikit-allel (Python)** | Genotype-array integration, Patterson scaling, loadings and projection. | Convenient for a Python-based interactive workflow, but requires explicit missing-genotype handling and sample/marker provenance. Plain scikit-learn PCA is not a genetics-aware substitute without appropriate preprocessing. |
+| **EMU** | EM-based PCA modelling random and non-random missingness; reads binary PLINK files. | Targeted comparison if missingness appears to drive separation. Assess model rank and convergence; modelling missingness does not repair erroneous genotype calls. |
+| **GENESIS PC-AiR** | Fits population-structure PCs on an ancestry-representative unrelated subset and predicts PCs for related samples. | Consider if relatedness distorts ordinary PCA. Requires kinship/divergence estimates; a 22-sample cohort may leave a limited representative unrelated subset. |
+| **PCAngsd** | Genotype-likelihood-based covariance estimation for low-depth sequencing; also accepts PLINK input. | Prioritize if depth/genotype uncertainty undermines hard calls. Its likelihood-based advantage requires actual likelihood data, not conversion of hard calls alone. |
+
+Keep PLINK 2 as the evidenced baseline and shortlist SNPRelate for a first
+independent comparison; add problem-specific methods only when QC evidence
+motivates them. For the initial engine comparison, hold the 22 samples and
+575,192 markers fixed, with matched scaling, frequency and missingness policies
+or explicit differences. Compare sample geometry and leading PC subspaces,
+not identical coordinates: signs and scales can differ, and nearby
+eigenvalues can allow axis rotation. Test marker-filter sensitivity separately,
+including whether the three PC1-separated samples remain separated. At this
+cohort size, these assumptions take priority over approximate-PCA speed.
+
+### Review outputs and remaining validation
+
+Retain sample-keyed PC scores, eigenvalues, marker/sample counts, QC and LD
+settings, chromosome scope, tool version and frequency provenance. An
+interactive view should support axis selection, sample identification and
+selection of **all** overlapping points, linked to the sample-QC table.
+Store review flags and reasons separately from exclusions; record and
+recompute affected analyses after any approved sample or marker changes.
+
+Before adopting this option, verify sample-ID matching to the original VCF
+and QC table, upstream filtering and region scope, and sensitivity to
+frequency/LD choices and relatedness. The supplied run establishes successful
+execution and a reviewable PC1 separation, not the cause of that separation,
+a calibrated outlier threshold or a validated automatic filtering policy.
+No new PCA or exclusion analysis was run for this assessment.
+
 ## Sex inference using chromosome annotations
 
+**Status:** Preliminary assessment; no tool or calling rule has been selected
+or validated locally. The agreed direction is coverage-primary evidence with
+heterozygosity as supporting evidence. This step reports evidence only;
+thresholding belongs in the later interactive QC review. A complete
+off-the-shelf solution matching the proposed inputs and evidence was not
+identified.
+
+### Biological scope and terminology
+
+The proposed initial target is a diploid species with a known XY/XX, X0/XX,
+ZW/ZZ or Z0/ZZ system and a reference interval representing sequence shared
+between sexes but present in one copy in the heterogametic sex. X or Z is the
+**shared sex chromosome**; the sample is **hemizygous** in such an interval.
+Do not call the chromosome or organism "haplodiploid": haplodiploidy describes
+a different sex-determination system involving different whole-genome ploidies.
+Y and W are **sex-limited chromosomes**; the zero in X0 or Z0 denotes the
+absence of a second sex chromosome, not another chromosome. U and V are also
+described as sex-limited, but their systems typically involve sex determination
+in a haploid life stage and are not interchangeable with Y/W
+([review](https://pmc.ncbi.nlm.nih.gov/articles/PMC9261002/)).
+Y/W/U/V-based evidence is outside this assessment.
+
+The minimal reference annotation is at least one explicitly identified
+autosome and one X or Z chromosome. Labels alone are not sufficient: the
+selected X/Z sequence must contain enough reliably mapped, genuinely
+hemizygous sequence. Reference composition matters: Y/W reads can map to X/Z,
+especially in homologous regions, and a heterogametic reference can contain
+both sex chromosomes, collapsed sequence or separate haplotypes. Pseudoautosomal
+regions and repetitive or low-mappability sequence can dilute the signal.
+Morphologically homomorphic sex chromosomes do not automatically imply a
+local ploidy difference; a narrow differentiated locus may still have both
+homologous copies mapping to the reference. Region-level support is a possible
+extension only where an appropriate signal exists.
+
+### Evidence and interpretation
+
+For each sample, compare depth on the eligible X/Z sequence with depth on
+eligible autosomal sequence using the same read filters and compatible region
+definitions. Under an ideal single-copy reference and equal mapping efficiency,
+the X/Z-to-autosome depth ratio is approximately 1 for XX/ZZ and 0.5 for
+XY/X0 or ZW/Z0. These are expectations, not validated thresholds: GC,
+repeat content, alignability, copy-number variation and reference composition
+can shift them. Inspect chromosome or window-level consistency, not just one
+pooled value. A zero or inadequate autosomal denominator is undefined.
+
+At suitable X/Z-only variant sites, a hemizygous sample is expected to have
+few genuine within-individual heterozygotes; XX/ZZ samples may have more.
+Low diversity, inbreeding, missingness and site selection can make the groups
+overlap. Conversely, reads from homologous Y/W sequence or paralogs can create
+apparent heterozygotes in a hemizygous sample. Record eligible and called
+site counts and missingness; a heterozygote fraction in a variants-only VCF is
+not per-base diversity. Check genotype ploidy, filtering and upstream calling
+assumptions: [GATK HaplotypeCaller defaults to diploid calls](https://gatk.broadinstitute.org/hc/en-us/articles/360035890511-Assigning-per-sample-genotypes-HaplotypeCaller),
+so a diploid GT on X/Z is not proof of two biological copies. Heterozygosity
+and depth are complementary evidence, not guaranteed independent tests.
+
+Only translate a one-copy/two-copy pattern to male/female when the taxon's
+sex-determination system is supported by independent evidence: XY/X0 implies
+one-copy males, while ZW/Z0 implies one-copy females. DNA dosage alone is not
+a definitive phenotype, karyotype or proof of sex-determination mechanism.
+Ambiguous, discordant or insufficient evidence should remain reviewable rather
+than trigger automatic metadata changes or sample exclusions. A cohort need
+not contain both sexes; forcing two clusters is not generally justified.
+
+### Existing software
+
+| Candidate | Fit and limitations |
+| --- | --- |
+| [SATC](https://github.com/popgenDK/SATC) | Strong coverage-only candidate for non-model taxa: normalizes scaffold read counts, performs PCA and two-group clustering, and reports X/Z-like scaffolds and homogametic/heterogametic groups. It accepts a list of normalization scaffolds but infers sex-linked scaffolds rather than using a specified X/Z as the sole target. Its documented input is `samtools idxstats` counts per length, not mosdepth base depth; its R implementation forces two groups, rejects singleton groups and requires an approximately 0.5 normalized-depth difference. No heterozygosity evidence. It therefore does not meet the complete proposed scope. |
+| [findZX](https://github.com/hsigeman/findZX) | Uses depth and heterozygosity for X/Z discovery across whole chromosomes and windows, but requires known males and females, a homogametic reference and paired-end reads. It is not a general unknown-sex caller from the existing Sarek outputs. |
+| [SDRscan](https://github.com/hafizmtalha/SDRscan) | Documents XY/ZW discovery and unknown-sample sexing using known sex-linked loci, but requires FASTQs and uses known-sex samples to calibrate sexing. Its broad pipeline and claimed applicability have not been independently validated here. |
+| [PLINK 2 sex check](https://www.cog-genomics.org/plink/2.0/basic_stats#check_sex) | Uses X-genotype inbreeding coefficients and/or Y-genotype call rates with human-oriented sex and chromosome conventions; it is not a combined alignment-depth and heterozygosity caller for arbitrary X/Z systems. Non-model chromosome coding, sex assumptions and ploidy treatment require particular care. |
+| [mosdepth](https://github.com/brentp/mosdepth) plus a VCF/BCF summary | Reusable building blocks rather than a complete classifier. Mosdepth produces per-contig and BED-region depth summaries; a separate component must define genotype counts, integrate evidence, handle uncertainty and map copy states to sex. |
+
+The supplied Sarek output includes per-contig mosdepth summaries for all 22
+samples. One inspected summary contains chromosome, length, covered-base
+depth sum and mean, along with separate `_region` and total rows. Their
+presence does not establish autosome/X/Z identities or validate read filters,
+region suitability or sex calls. Reuse requires matching reference and sample
+IDs, documented settings and the correct row and region scope.
+
+Before implementation, discuss the exact evidence and output formats, required
+inputs and masks, and validation on known-sex XY and ZW datasets. No assessment
+above establishes universal thresholds or validates the target datasets.
+
 ## Contamination assessment using the site-frequency spectrum (low priority)
+
+### What the spectrum can and cannot show
+
+The site-frequency spectrum (SFS) describes cohort allele counts or
+frequencies, not the fraction of a sample's reads originating from another
+individual. Contamination can introduce false low-frequency alleles or alter
+genotypes, but neither an excess of singletons nor another SFS shape is
+specific to contamination: sequencing and calling errors, low coverage,
+population structure, admixture, relatedness, demographic history and
+callability differences can produce similar changes. A cohort SFS alone
+cannot identify which sample is contaminated or estimate its contamination
+fraction.
+
+The supplied joint VCF has 22 samples, substantial multiallelic content and
+no reference-only records. A spectrum computed from it is therefore
+conditional on variant discovery, not a genome-wide SFS with an invariant-site
+denominator. Missing calls also give sites different called allele numbers.
+For a fair comparison, define the sample set, ploidy, genomic mask, variant
+and genotype filters, multiallelic policy and allele-count denominator first.
+Use a folded spectrum if ancestral alleles are not reliably known; either use
+a common set of fully called sites or project counts to a common allele
+number. Recompute counts after any sample exclusion, since the spectrum and
+singleton status change with cohort membership.
+
+### Candidate approaches
+
+| Candidate | What it can contribute | Fit and limitations |
+| --- | --- | --- |
+| Cohort SFS from called genotypes, using a streaming VCF/BCF summary or [VCFtools `--freq`](https://vcftools.github.io/man_latest.html) followed by explicit binning | A compact cohort baseline for singleton, doubleton and broader frequency-bin counts; compare raw and consistently filtered views. | Useful for detecting a cohort-wide change or a disproportionate rare-call burden, but does not localize the cause to a sample. With 22 samples, frequency bins are coarse and sensitive to missingness and cohort composition. The variants-only input lacks invariant sites, so it cannot supply a genome-wide denominator or an unbiased demographic SFS. |
+| Read-likelihood SFS, e.g. [ANGSD `realSFS`](https://angsd.miraheze.org/wiki/SFS_Estimation) | Estimates a folded or unfolded SFS from genotype likelihoods rather than hard genotype calls. | Can reduce hard-call sensitivity to low depth, but still estimates a cohort spectrum, not contamination; needs aligned reads, appropriate model/settings and callable-region control. It is an additional analysis, not a contamination detector, and is likely unnecessary for this first QC question. |
+| Per-sample rare-allele contribution, e.g. [VCFtools `--singletons`](https://vcftools.github.io/man_latest.html) or a precisely defined streaming count | Flags samples carrying unusual numbers of cohort-singleton or private rare alleles, retaining per-site called allele number and sample denominators. | More localizing than a cohort histogram, but remains an indirect, cohort-relative flag. True private variation, missingness, sample size and variant-calling artifacts can create the same pattern; a contaminant from within the cohort may instead carry alleles already present in its source. Verify the tool's singleton definition and recalculate after changing the sample set. |
+| Per-sample heterozygous allele-ratio distribution | Summarizes deviations from the expected balance near 0.5 at high-quality diploid heterozygotes. A published method used a cohort-derived reference distribution and reported clear detection around 20% contamination, with a limit near 10% and increasing false positives below that. | Directly sample-level and compatible with FORMAT/AD when present, but not a universal estimator: low depth, mapping/reference bias, local sequence and genotype selection affect the distribution. The cited validation used human targeted-sequencing data and a much larger reference set; do not transfer its thresholds to this cohort. |
+| Homozygous-alternate reference-read burden, e.g. [CHARR](https://pmc.ncbi.nlm.nih.gov/articles/PMC10716339/) | Uses reference reads observed at high-quality homozygous-alternate calls as a sample-level contamination signal; the published method can use VCF/gVCF AD rather than rereading BAM/CRAM. | More directly connected to contamination than SFS shape and potentially suited to the available AD field. CHARR adjusts for reference-allele population frequency and was validated on large human WGS/WES cohorts; no suitable non-model population frequencies are established here. Without them, treat the raw burden only as a candidate score and calibrate it against clean samples and simulated mixtures. It also needs enough eligible sites and robust AD values. |
+| Read-likelihood contamination estimator, e.g. [VerifyBamID2](https://pmc.ncbi.nlm.nih.gov/articles/PMC7050530/) | Estimates sample contamination from BAM/CRAM reads using a marker reference panel and jointly models ancestry and contamination. | A stronger candidate when compatible species-specific marker and reference resources exist. Its published resources and validation are human-focused; without a suitable panel and matching reference coordinates it is not an off-the-shelf option for these non-model taxa. |
+
+### Provisional direction and validation
+
+Keep the SFS as a low-priority, cohort-level supporting diagnostic, not a
+primary contamination call. For sample review, prioritize a per-sample
+allele-balance distribution and, if enough high-quality homozygous-alternate
+sites are available, a CHARR-like reference-read burden; interpret both
+alongside mapping rate, GC content, missingness, depth and sample identity or
+relatedness evidence. These signals have different failure modes and should
+not be collapsed into a single unvalidated score. The joint VCF header
+declares `AD`, but its completeness and values across all records still need
+verification.
+
+Before setting thresholds, build read-level mixtures from representative
+samples at known contamination fractions, rerun variant calling, and measure
+sensitivity and false positives across depth, relatedness and population
+backgrounds. Include clean controls and samples mixed with both in-cohort and
+out-of-cohort donors where available. Compare the SFS, per-sample rare-allele
+counts, heterozygote balance tails and homozygous-alternate reference-read
+burden under identical callability and genotype filters. Until this is done,
+report counts, denominators and uncertainty for review; do not automatically
+exclude samples or interpret a particular SFS distortion as proof of
+contamination.
 
 ## Sources
 
@@ -610,6 +924,13 @@ validation has yet been performed.
 - [PLINK 2 basic statistics](https://www.cog-genomics.org/plink/2.0/basic_stats)
 - [PLINK 2 output formats](https://www.cog-genomics.org/plink/2.0/formats)
 - [PLINK 2 distance and KING-robust kinship](https://www.cog-genomics.org/plink/2.0/distance)
+- [PLINK 2 PCA](https://www.cog-genomics.org/plink/2.0/strat#pca)
+- [PLINK 2 allele-frequency input and small-cohort safeguard](https://www.cog-genomics.org/plink/2.0/input#read_freq)
+- [SNPRelate PCA reference](https://github.com/zhengxwen/SNPRelate/blob/master/man/snpgdsPCA.Rd)
+- [EIGENSOFT smartpca documentation](https://github.com/chrchang/eigensoft/blob/master/POPGEN/README)
+- [scikit-allel PCA documentation](https://scikit-allel.readthedocs.io/en/stable/stats/decomposition.html)
+- [EMU documentation](https://github.com/Rosemeis/emu)
+- [PCAngsd documentation](https://github.com/Rosemeis/pcangsd)
 - [cyvcf2 documentation and genotype strictness](https://brentp.github.io/cyvcf2/)
 - [Hail sample QC documentation](https://hail.is/docs/0.2/_modules/hail/methods/qc.html)
 - [GATK genotype likelihoods and GQ](https://gatk.broadinstitute.org/hc/en-us/articles/360035890451-Calculation-of-PL-and-GQ-by-HaplotypeCaller-and-GenotypeGVCFs)
@@ -619,3 +940,7 @@ validation has yet been performed.
 - [GATK RMS mapping quality annotation](https://gatk.broadinstitute.org/hc/en-us/articles/30332003370267-RMSMappingQuality)
 - [GATK gVCF format and reference blocks](https://gatk.broadinstitute.org/hc/en-us/articles/360035531812-GVCF-Genomic-Variant-Call-Format)
 - [Umap and Bismap: quantifying genome and methylome mappability](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC6237805/)
+- [Dallavilla et al., within-species contamination detection from heterozygous allele ratios](https://pmc.ncbi.nlm.nih.gov/articles/PMC8023143/)
+- [Lu et al., CHARR contamination estimation from homozygous-alternate reference reads](https://pmc.ncbi.nlm.nih.gov/articles/PMC10716339/)
+- [Zhang et al., ancestry-agnostic contamination estimation with VerifyBamID2](https://pmc.ncbi.nlm.nih.gov/articles/PMC7050530/)
+- [ANGSD site-frequency spectrum estimation](https://angsd.miraheze.org/wiki/SFS_Estimation)

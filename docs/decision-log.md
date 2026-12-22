@@ -16,8 +16,8 @@ been approved. The current baseline is summarized in [the project outline](proje
 ## Decisions
 
 No irreversible technology or implementation decisions have been confirmed.
-The following working directions record the current project framing and
-genotype-calling scope.
+The following working directions record the current project framing,
+genotype-calling scope and analysis stages.
 
 ### D-001: Motivation and operating model
 
@@ -55,7 +55,9 @@ genotype-calling scope.
   - The workflow needs at least two stages separated by an explicit,
     machine-readable decision record (exclusions with reasons, optional
     population labels). The review notebook reads stage-1 outputs and writes
-    that record; stage 2 consumes it without re-running stage 1.
+    that record; stage 2 consumes it without re-running stage 1. D-009
+    refines this into three conceptual stages and qualifies reuse: affected
+    work must be recomputed when its actual inputs change.
   - Thresholds used in the review notebook belong in the shared configuration,
     not only in notebook cells, so that the effective configuration preserved
     per run matches what was actually applied.
@@ -97,17 +99,130 @@ genotype-calling scope.
   concordance and effects on the specified population-genomic results.
   Caller-specific formats and annotations will need evaluation.
 
+### D-009: Iterative analysis stages and requirements
+
+- **Status:** Working direction
+- **Date:** 2026-12-22
+- **Context:** The nf-core/popgenetics trial highlighted that different
+  analyses have different sample, population and parameter requirements.
+  Review and sample exclusions can change their feasibility after initial QC.
+- **Options considered:** A continuous automated run with review embedded in
+  it; three independently maintained projects; one conceptual project with
+  separately runnable automated stages and an interactive review between them.
+- **Decision:** Use three conceptual stages: automated QC; interactive
+  evaluation and recorded decisions; and downstream biological analyses.
+  Prefer one conceptual project with separately runnable automated QC and
+  downstream stages, without keeping a workflow job running during review.
+  This refines D-001; repository layout, interface and workflow engine remain
+  open.
+- **Rationale:** Review keeps exclusions, accessibility and population
+  assignments explicit, while separating execution lets users revisit
+  decisions and reuse unaffected work where the engine and declared
+  dependencies allow it.
+- **Consequences and follow-up:**
+  - QC has no blanket minimum cohort size or population-label requirement.
+    Input validity still matters, and unavailable or undefined metrics must
+    be reported. Exploratory PCA may aid review when feasible.
+  - Flags do not automatically exclude samples or define populations. Review
+    records exclusions with reasons, optional assignments and accessibility
+    decisions. Mask types, inputs and construction remain to be determined.
+  - Check each requested analysis's requirements before execution and again
+    after changes to its inputs. Separate hard constraints from scientific
+    adequacy warnings. Population-dependent analyses require justified
+    assignments; population-free exploration does not.
+  - If a requested downstream analysis cannot run, continue eligible analyses
+    where possible, explicitly report the unavailable analysis and mark the
+    overall run incomplete (agreed 2026-12-22). How incompleteness is
+    communicated to automation, including exit status, remains open.
+  - Identify and retain the input, QC evidence, decisions, configuration,
+    software versions and outputs associated with each submitted reviewed run.
+    Keep each submitted decision set and distinguish its results without
+    requiring duplicate copies of unchanged data (agreed 2026-12-22).
+    Temporary notebook exploration need not be retained. Cache reuse is not a
+    substitute for this scientific record.
+  - Test a simulated review and rerun as part of the deferred LSF spike,
+    including affected and unaffected jobs and distinguishable results.
+  - Still open: decision-record and review-interface design; storage and
+    identification of alternative runs; communication of incomplete runs;
+    specific per-analysis requirements and scientific-adequacy criteria.
+
+### D-010: Requirements-led tool evaluation
+
+- **Status:** Working direction
+- **Date:** 2026-12-22
+- **Context:** Candidate QC and population-genomic tools have different input,
+  missingness, mask and output requirements; the initial analysis scope is
+  still being established.
+- **Options considered:** A comprehensive survey before implementation;
+  selecting tools while building the full workflow; a bounded requirements-led
+  review followed by a representative practical spike.
+- **Decision:** Start with a small set of metrics and compare plausible tools
+  and existing upstream outputs against their requirements. Follow the review
+  with a focused practical spike, then expand the evaluation as other analyses
+  enter scope. Begin with median depth and breadth at 10x from Sarek outputs.
+- **Rationale:** This exposes consequential input and denominator constraints
+  without committing to a broad survey or prematurely selecting the stack.
+- **Consequences and follow-up:** Record evidence and open questions in
+  [the tool evaluation](tool-evaluation.md). Initial inspection found candidate
+  coverage distributions and windowed means in the supplied reports; verify
+  their provenance before choosing whether to reuse or recompute them. Show
+  both whole-reference and explicitly selected-chromosome coverage summaries
+  for sample QC (agreed 2026-12-22). Inspection of the supplied duplicate,
+  samtools and fastp reports (2026-12-22) found mapping rate to be the most
+  discriminating sample-level metric in that cohort, duplicate rates with
+  incompatible denominators across tools, and an error rate that is a
+  comparative proxy rather than a divergence estimate; see the tool
+  evaluation. The remaining metrics, thresholds, selected tools and spike
+  design remain open.
+
+### D-011: Reference inventory and analysis regions
+
+- **Status:** Working direction
+- **Date:** 2026-12-22
+- **Context:** The main use case is chromosome-level INSDC references,
+  potentially containing organelles and unplaced scaffolds as well as
+  chromosomes. Analyses may use individual regions or different sequence sets;
+  sex-chromosome annotations may support sex calling.
+- **Options considered:** Infer sequence roles from identifiers; require all
+  roles to be supplied manually; use reference metadata and automated
+  suggestions with explicit review and overrides.
+- **Decision:** Maintain a reference inventory separate from analysis
+  configuration. Record reference and sequence identities, lengths, sequence
+  roles and available biological annotations with sources and uncertainty.
+  Allow unknown roles and explicit overrides; identifier patterns alone are
+  not definitive. Record named analysis sets and intervals with their
+  reference version and use them consistently in results and denominators.
+- **Rationale:** Chromosome and organelle identifiers can follow different
+  conventions, but a sequence name alone does not reliably establish its
+  biological role. Explicit scopes make analyses and coverage summaries
+  interpretable and reproducible.
+- **Consequences and follow-up:**
+  - Check shared sequence IDs and available lengths against VCF/BCF and
+    alignments where applicable, allowing legitimate subsets; handle aliases
+    explicitly. Validate region coordinates, bounds and coordinate-convention
+    conversions.
+  - Record known autosome and X/Y/Z/W assignments, sex-determination system,
+    evidence and uncertainty. Automated recognition proposes annotations for
+    review, not silent biological assignments.
+  - Coverage-based sex inference and sex-chromosome genotype analyses have
+    different requirements. Sex chromosomes may be hemizygous; labelling them
+    does not override the diploid-only scope or per-analysis ploidy checks.
+  - Still open: inventory format, metadata sources, annotation and review
+    mechanisms, exact named sets and region inputs, and whether or how sex
+    inference and sex-chromosome regions enter the initial analysis scope.
+  - Reference: [NCBI genome sequence report](https://trace.ncbi.nlm.nih.gov/datasets/docs/v2/reference-docs/data-reports/genome-sequence/).
+
 ## Open discussion
 
 | ID | Topic | Current state | What needs to be established |
 | --- | --- | --- | --- |
 | D-001 | Intended users and deliverable | Working direction recorded 2026-12-15 (see Decisions) | Who beyond the author runs it and with what expertise; form of the review step; whether reports or reusable tables are the primary end product |
-| D-002 | Target dataset envelope and input contract | Partially specified on 2026-12-15; GATK is the working primary path, gVCF use is method-dependent, and a later comparison is envisioned | Clarify callability-mask inputs/methods, alignment role, comparison inputs/outputs, and any explicit upper bound for cohorts in the thousands |
-| D-003 | Initial analysis scope | Open | Which QC, structure, diversity, differentiation and reporting outputs are must-haves versus later/optional |
+| D-002 | Target dataset envelope and input contract | Partially specified; D-011 adds a reference inventory and analysis-region direction | Clarify inventory sources and format, sex-chromosome scope, callability-mask inputs/methods, alignment role, caller comparison and any explicit cohort upper bound |
+| D-003 | Initial analysis scope | Open; D-009 records the incomplete-run policy, and D-010 starts coverage-metric evaluation | Which outputs are must-haves versus later/optional; per-analysis requirements and communication of incomplete runs |
 | D-004 | Execution and software distribution | Linux/LSF is required; Singularity and a Nextflow LSF config are reported available, but site-specific details remain open | Confirm LSF resource and shared-storage conventions, image pull/cache behavior, and Conda availability on compute nodes |
 | D-005 | Data governance and sharing | Open | Whether metadata or outputs have access, privacy, location-sensitivity or retention constraints |
-| D-006 | Reproducibility and maintenance | Open | Expected tests, validation, versioning, releases, support and ownership |
-| D-007 | Technology choices | Open; author leans towards Snakemake for code navigability, with an LSF validation spike scoped but deferred | Run the bounded Snakemake-on-LSF spike after D-004 site details are clarified; decide workflow manager based on reliability and operational burden, not in isolation |
+| D-006 | Reproducibility and maintenance | Open; D-009 requires identifiable reviewed decisions and results | Decision-record format, reviewed-run retention, tests, validation, versioning, releases, support and ownership |
+| D-007 | Technology choices | Open; D-010 starts a bounded tool review; author leans towards Snakemake, with an LSF spike scoped but deferred | Evaluate candidate tools and their requirements; run the Snakemake-on-LSF spike after D-004 site details are clarified; decide workflow manager based on reliability and operational burden |
 
 ## Execution environment and workflow-manager spike
 
@@ -130,11 +245,13 @@ syntax, shared storage, image pull/cache behavior and Conda availability on
 compute nodes are clarified. The bounded test is described in the
 [project outline](project-outline.md). It should exercise dependent LSF jobs,
 one Singularity-based tool process, one multi-dependency Python Conda process,
-data staging, resource declarations, logs and visible failure handling on
-small synthetic or otherwise non-sensitive inputs. Record versions, commands,
-configuration and any required site support. Success means correct, reproducible
-outputs and reliable scheduler/error behavior; it is a feasibility check, not
-a throughput benchmark or a commitment to maintain two workflow engines.
+data staging, resource declarations, logs, visible failure handling and a
+simulated review-and-rerun cycle on small synthetic or otherwise non-sensitive
+inputs. Verify affected and unaffected jobs and distinguishable results.
+Record versions, commands, configuration and any required site support.
+Success means correct, reproducible outputs and reliable scheduler/error and
+rerun behavior; it is a feasibility check, not a throughput benchmark or a
+commitment to maintain two workflow engines.
 
 ## User-stated scope and input facts
 

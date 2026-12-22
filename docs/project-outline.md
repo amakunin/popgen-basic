@@ -16,13 +16,12 @@ analyses.
 
 The motivating problem is that characterising population structure and
 genome-wide variation for a new species with a good reference is deceptively
-complex to navigate by hand. The project decomposes it into automated tasks
-driven only by a simple sample manifest and an analysis setup, with an explicit
-human-review step on initial QC results (notebook-based, with configurable
-cutoffs and exclusions, and optional labelling of PCA clusters as populations)
-after which final results and an interactive HTML report are regenerated. The
-primary user is the author; the codebase should stay lean and navigable without
-assistance.
+complex to navigate by hand. The project decomposes it into automated QC,
+human review, and downstream analyses, driven by a sample manifest, analysis
+setup and recorded review decisions. The review may use a notebook with
+configurable cutoffs and exclusions, and may assign population labels where
+justified. The primary user is the author; the codebase should stay lean and
+navigable without assistance.
 
 The workflow should support taxa without predefined population labels.
 Structure should first be explored from genetic data and then interpreted in
@@ -40,6 +39,10 @@ revision:
   navigability. The choice is deferred to the execution-environment discussion.
 - Make configuration, filtering, masking and sample decisions explicit.
   Diagnostic flags must not silently become exclusions or population labels.
+- Distinguish input requirements, analysis parameters and scientific
+  assumptions. Check feasibility for each requested analysis, both before
+  execution and after sample or other relevant inputs change. Distinguish hard
+  tool constraints from warnings about scientific adequacy.
 - Keep analyses comparable across taxa through shared configuration and output
   conventions, with documented taxon-specific overrides.
 - Treat callability and its effective denominators as first-class data.
@@ -67,6 +70,9 @@ dataset:
 - Reference genomes are expected to be largely chromosomal. Most analyses may
   be limited to the chromosomal portion; in some cases, variant calling may
   already have applied this restriction upstream.
+- The main use case is chromosome-level references from INSDC, whose sequence
+  identifiers may differ between assembled chromosomes, organelles and
+  unplaced scaffolds. Identifier patterns alone do not establish sequence role.
 
 The aim is a solution that works within reasonable bounds of this envelope,
 not a design optimized around one selected dataset. These points were supplied
@@ -99,6 +105,36 @@ For chromosome-level scope, support a configurable contig allowlist, while
 also accommodating inputs whose reference or variant calls have already been
 restricted upstream. Whether alignments are optional inputs, required inputs
 or out of scope remains undecided.
+
+### Reference inventory and analysis regions
+
+The working direction is a reference inventory, distinct from analysis
+configuration, recording:
+
+- Assembly accession and version where available, reference FASTA identity,
+  and exact sequence IDs and lengths. Check shared IDs and available lengths
+  for consistency with the VCF/BCF and, when used, alignments, allowing
+  legitimate subsets; resolve aliases explicitly rather than silently.
+- Sequence roles such as chromosome, unlocalized or unplaced scaffold,
+  organelle, or unknown, with annotation source and uncertainty. Assembly
+  reports can inform these annotations. Automated recognition proposes
+  classifications for review, with explicit overrides and an unknown option;
+  accession patterns alone are not definitive.
+- Biological annotations where known, such as autosome or X/Y/Z/W, and the
+  presumed sex-determination system, with supporting evidence or uncertainty.
+  Do not silently infer biological roles from sequence names.
+
+Analyses may use named sequence sets, individual regions, or sets of regions.
+Record their exact membership or intervals and the reference version alongside
+results and relevant denominators. Validate sequence IDs, coordinates and
+bounds, and make conversions between coordinate conventions explicit.
+The inventory format, sources and review mechanism remain open.
+
+Sex calling from coverage is a possible analysis, not a guarantee of
+sex-chromosome genotype support. Sex chromosomes can be hemizygous in some
+samples; the project's diploid-only scope requires explicit per-analysis
+ploidy checks. How sex inference and such regions fit within the initial scope
+remains open.
 
 ### Other input requirements from the preliminary outline
 
@@ -140,11 +176,33 @@ the assumptions for each taxon.
 
 ### Human review and interpretation
 
-The proposed exploratory cycle is to validate inputs and summarize QC and
-accessibility; inspect initial genome-wide results; review flags and sampling
-structure; explicitly record any exclusions; decide whether population labels
-are justified; select filters, masks and windows based on diagnostics; then
-rerun with a versioned configuration.
+The current working direction is a three-stage, iterative cycle:
+
+1. **Automated QC** validates inputs and summarizes available sample and
+   genome-wide quality evidence. It does not impose a blanket minimum cohort
+   size or require population labels. Individual metrics may be undefined
+   or unavailable, including for empty or very small inputs, and input
+   validity requirements still apply. Report these limitations explicitly.
+   Exploratory PCA may inform review when feasible, but is not required for
+   QC to complete.
+2. **Interactive evaluation** reviews flags and evidence for accessibility,
+   records any exclusions and their reasons, and establishes the mask choices
+   for downstream use. Population assignments are optional and require
+   explicit review. Assess the implications of these decisions for requested
+   analyses. Sample-specific, shared or analysis-specific masks may be needed;
+   their inputs and construction remain open.
+3. **Downstream analysis** uses the reviewed decisions and relevant inputs
+   for structure, diversity, differentiation and windowed results. Check
+   requirements again on the data each analysis actually receives. Explicitly
+   report requested analyses that cannot run and warnings about weak or
+   imbalanced sampling. Continue eligible analyses when possible, but mark
+   the overall run incomplete if any requested analysis cannot run.
+
+The stages can be revisited: downstream results may motivate another review
+and a new set of results. An outlier flag is evidence for review, not an
+automatic exclusion; a PCA cluster is not automatically a population.
+Population-dependent analyses require justified assignments, whereas
+population-free exploration remains possible.
 
 Sensitivity to sample/site inclusion, filters, masks, relatedness, sampling
 imbalance, LD pruning and window size should be assessed. Differentiation
@@ -171,6 +229,8 @@ The outline treats PLINK 2 and Python as complementary; mentions sgkit as a
 possible later option for chunked/out-of-core work; and considers Hail
 unnecessary unless scale or infrastructure warrants distributed analysis.
 Versions, suitability and interoperability remain to be validated.
+The [tool evaluation](tool-evaluation.md) records the requirements-led
+assessment, starting with upstream coverage QC.
 
 ## Candidate architecture and delivery sequence
 
@@ -180,6 +240,17 @@ The exact layout is explicitly allowed to evolve; the key proposed boundary is
 that statistical functions can be tested without running the workflow engine.
 The author currently leans toward Snakemake for code navigability, while
 Nextflow has stronger existing support on the target server.
+
+The working direction is one conceptual project with separately runnable
+automated QC and downstream stages, connected by an interactive review and a
+machine-readable decision record. No workflow job needs to wait for the review.
+The exact repository layout, review interface and record format remain open.
+Cache reuse is an optimization, not the scientific record: retain identifiable
+inputs, decisions, configurations, software versions and outputs for each
+submitted reviewed run. Keep each submitted decision set and distinguish its
+results without requiring duplicate copies of unchanged data; temporary
+notebook exploration need not be retained. Correct reuse requires explicit
+dependencies, and alternative runs must not silently overwrite earlier results.
 
 ### Workflow-manager validation spike
 
@@ -196,15 +267,19 @@ The spike should:
 - Exercise input/output staging, resource declarations, logs and failure
   reporting using small synthetic or otherwise non-sensitive test data;
   include a controlled failing job to verify failure propagation.
+- Exercise a completed QC-like run, a simulated review decision and a
+  downstream run, then change the decision and check which affected and
+  unaffected jobs actually rerun. Check that the corresponding results remain
+  distinguishable.
 - Record the Snakemake, executor/plugin and software-environment versions, the
   commands/configuration needed to run it, and any site support or manual steps
   required.
 
 Consider the spike successful if LSF schedules the dependent jobs, both
-environments run reproducibly, declared outputs are produced correctly, and
-failures are visible rather than silently treated as success. The result should
-inform the workflow-manager decision; it does not require supporting both
-engines.
+environments run reproducibly, declared outputs are produced correctly,
+failures are visible, and the simulated review change produces the expected
+reruns and distinguishable results. The result should inform the
+workflow-manager decision; it does not require supporting both engines.
 
 The site's LSF resource syntax and shared-storage conventions, plus the
 availability of image pulls/caches and Conda environments on compute nodes,
@@ -220,8 +295,10 @@ The proposed implementation phases are:
 4. Add windowed analyses, annotations, sensitivity summaries and reporting.
 
 The proposed first usable release should validate inputs; produce sample/site
-QC and callability; run PCA and relatedness without predefined populations;
-calculate at least one defensible diversity and differentiation measure;
+QC and callability; support PCA and relatedness without predefined populations
+when their requirements are met;
+calculate at least one defensible diversity measure and, when justified
+population assignments are available, a differentiation measure;
 include callability/missingness in window summaries; preserve configuration,
 exclusion decisions and provenance; and work locally and on the target LSF
 environment.
@@ -247,6 +324,10 @@ requirements:
   location-sensitive or sharing restrictions?
 - Which analyses and outputs are essential for the first release, and which
   should remain optional or deferred?
+- How should an incomplete run be communicated to users and automation,
+  including its process exit status?
+- How should reviewed alternatives, their decision records and their results
+  be identified and stored without unnecessary duplication or recomputation?
 - What reproducibility, testing, release, support and maintenance expectations
   should define a usable project?
 

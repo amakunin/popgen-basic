@@ -3,8 +3,10 @@
 **Status:** Working scientific contract, not an implemented schema or a
 tool selection. This connects the observed [variant inputs](variant-inputs.md)
 to the [QC evaluation](tool-evaluation.md#variant-site-qc-and-evidence-for-callability-masks).
-The initial agreement covers raw biallelic-SNP missingness; thresholds and
-other metrics' policies remain open.
+The agreed initial consumers use the raw diploid biallelic-SNP view for
+missingness, genotype DP/GQ, allele balance and heterozygosity. Quality
+thresholds, genotype-masked sensitivity views and rare-variant normalization,
+carrier-site output and sensitivity views remain open.
 
 ## Shared view contract
 
@@ -278,7 +280,60 @@ ID and sample identity, bin definitions and missing/undefined states;
 support-dependent or arbitrary-threshold plots require suitable retained
 joint data or recomputation.
 
+### Consumer: per-sample rare-variant burden
+
+Rare-variant burden is a secondary cohort-relative consumer of the same raw
+view. It is not a different or additional view: it is a statistic recomputed
+from the resolved sample set and fully called diploid genotypes.
+
+- Recompute each site's cohort `AC`, `AN` and called-allele count after
+  masking or sample changes; do not reuse original joint-call INFO values.
+- Count ALT alleles observed exactly once among fully called genotypes and
+  assign the sole copy to its carrier.
+- Report private doubletons separately at `AC=2` sites where the full two
+  copies occur in one fully called homozygous sample.
+- Retain eligible, fully called, partially missing and fully missing
+  genotype counts, plus carrier-site and allele counts. Record
+  ALT/reference, allele/site and genotype units explicitly.
+- Preserve both absolute and defined normalized counts. An extreme normalized
+  count must not be interpreted as a quality failure because a small call
+  denominator can itself drive the result.
+- Optionally retain carrier-site identifiers or a cohort-indexed carrier
+  table for review, but do not require per-site rows for every default
+  machine-readable summary.
+
+No threshold or automatic exclusion is defined for the default raw view.
+Do not add site `QUAL/FILTER`, FORMAT DP/GQ/AD, allele-balance or alignment
+coverage filters to this shared view.
+
+A later per-site quality view, per-genotype DP/GQ/AD view or
+coverage/callability view may provide sensitivity. Each is a separate
+resolved view with explicit predicates and missing-value behavior. Per-sample
+coverage from BAM/CRAM or gVCF reference blocks is not equivalent to
+FORMAT/DP. Recompute cohort allele counts and denominators for every selected
+view; do not reuse original joint-call INFO values.
+
+Linked carrier sites can support review of missingness, DP/GQ, AD balance,
+mapping evidence and relatedness across raw and sensitivity views; they do
+not diagnose a cause.
+
 ## Reuse and change
+
+For interactive QC, retain the raw resolved view and each explicitly approved
+or proposed sensitivity view. The review interface should join sample metrics
+to alignment, site-quality and coverage evidence, and may later surface PCA,
+sex-calling, relatedness or contamination results only with their own marker
+and sample scopes. It must not present a threshold or outlier as a combined
+cross-metric finding unless the underlying joins and denominators are
+auditable.
+
+The interactive stage should write a machine-readable review decision that
+identifies, for each downstream use: sample exclusions, sequence or interval
+scope, site and genotype predicates, population assignments and the resolved
+view ID. The downstream workflow should consume that record and recompute
+affected allele counts, sample summaries, masks and biological analyses.
+Changing a display setting alone does not change downstream inputs; changing
+the resolved view or decision does.
 
 Each later metric should name its required view and add only its own
 measurement-specific conditions. Reuse a resolved view only when its input,

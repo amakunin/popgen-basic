@@ -206,14 +206,22 @@ The current working direction is a three-stage, iterative cycle:
    and contig scope; any selected-sequence summary has a separate denominator.
    Its tables and plots support review without automatically filtering sites.
    [Reusable variant views](variant-qc-views.md) connect explicit site and
-   genotype policies to sample-QC metrics; the primary missingness view uses
-   a reviewed diploid biallelic-SNP panel without new quality filters.
+   genotype policies to sample-QC metrics. The established primary missingness,
+   DP/GQ, allele-balance and heterozygosity inputs use a reviewed diploid
+   biallelic-SNP panel without new quality or genotype filters; rare-variant
+   summary policy is working direction, with output and sensitivity details
+   still open.
 2. **Interactive evaluation** reviews flags and evidence for accessibility,
    records any exclusions and their reasons, and establishes the mask choices
    for downstream use. Population assignments are optional and require
    explicit review. Assess the implications of these decisions for requested
    analyses. Sample-specific, shared or analysis-specific masks may be needed;
-   their inputs and construction remain open.
+   their inputs and construction remain open. Review genotype QC jointly with
+   site-quality, pooled and alignment coverage, PCA, sex-calling and
+   relatedness evidence, while retaining each metric's own marker set and
+   denominator. Proposed thresholds and masks become an explicit
+   machine-readable decision for downstream reproduction; they do not
+   automatically become exclusions or population labels.
 3. **Downstream analysis** uses the reviewed decisions and relevant inputs
    for structure, diversity, differentiation and windowed results. Check
    requirements again on the data each analysis actually receives. Explicitly

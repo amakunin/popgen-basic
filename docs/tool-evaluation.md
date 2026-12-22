@@ -454,7 +454,7 @@ recomputed from the selected genotypes from original joint-call INFO values;
 do not relabel the latter as recomputed evidence. How such changes affect
 later results remains part of the deferred interaction design.
 
-## Per-sample genotype QC: generation options
+## Per-sample genotype QC metrics
 
 **Provisional direction:** Compare `bcftools stats -s -` plus a streaming
 FORMAT-field summarizer against PLINK 2 and VCFtools on a controlled fixture
@@ -488,7 +488,7 @@ missingness input and its denominator are specified in the
 | Genotype quality | For each sample, independently summarize FORMAT/GQ among fully called genotypes at eligible records: usable, missing and invalid counts, distribution or quantiles and fractions below selectable cutoffs. Summarize GQ for missing GTs separately. | GQ is genotype confidence, not site QUAL or base quality; GATK documents a GQ cap of 99. Interpret values at missing GTs separately and in the caller's context. |
 | Allele balance | On the raw biallelic-SNP view, summarize `AD_alt / (AD_ref + AD_alt)` per fully called diploid heterozygous genotype with usable FORMAT/AD. Retain eligible, usable and missing/invalid/undefined counts. | Each genotype contributes one fraction, not a pooled read count. Missing, malformed or zero-sum AD is unavailable, not zero balance. AD and DP can differ; multiallelic `1/2` needs a separately defined measure. |
 | Heterozygosity | On the same raw view, count fully called heterozygous genotypes divided by fully called diploid genotypes. Retain eligible, missing, called and heterozygous counts; an empty called denominator is undefined. | This is heterozygosity *among selected variant records*, not per-base nucleotide diversity. SNP-only and all-variant summaries differ. A heterozygote/non-reference-homozygote ratio has a different denominator and is undefined when the latter count is zero. |
-| Rare variants | As a starting diagnostic, count ALT singleton alleles carried by each sample: an ALT allele observed exactly once among fully called eligible genotypes in the current cohort, with called allele number retained per site. Separately count ALT alleles observed twice in one homozygous sample if private doubletons are desired. | ALT singleton is not necessarily a minor-allele singleton; reference alleles can be rare too. A private allele can occur multiple times within one individual. Missingness can create apparent singletons; count units (alleles versus records) and multiallelic treatment must be explicit. |
+| Rare variants | Report cohort-recomputed ALT singleton-carrier counts and private doubletons, with per-sample eligible/called genotype counts and per-site called allele numbers. Treat this as a secondary, cohort-relative diagnostic rather than a standalone quality call. | ALT singletons are not necessarily true private variation, and may be false calls or sample-specific discovery. Missingness and cohort membership change singleton status. The count is sparse and highly sensitive to sample size, population structure and calling error; no universal threshold or contamination interpretation is justified. |
 
 For a reproducible initial comparison, use a defined diploid chromosome set
 and an explicitly selected biallelic SNP record set; assess multiallelic
@@ -583,6 +583,48 @@ manifest. Preserve the exact input identity, sample set, reference/contig
 scope, variant representation, genotype and site filters, tool versions
 and commands. Keep stable sample IDs and distinguish analysis runs.
 
+The interactive report is the evidence and configuration-preparation stage
+before downstream biological analyses, not only a collection of
+independent plots. For each sample, make it possible to evaluate
+missingness, genotype DP/GQ, allele balance, heterozygosity and rare-variant
+burden alongside alignment coverage, mapping rate and other read-level QC;
+site-quality distributions and pooled variant coverage on the same resolved
+record set; and, when motivated, PCA, sex-calling, relatedness and
+contamination evidence. Preserve the analysis scope and denominator used by
+every linked result.
+
+The report should support joint review of, for example, a high-missingness
+or low-GQ sample against the variant sites and site-quality bands carrying
+that signal, an unusual rare-variant burden against carrier-site evidence,
+and a coverage or mapping pattern against sample and sequence coverage.
+Cross-metric joins must use stable sample IDs and explicit metric-specific
+eligibility; a shared sample ID does not imply that the metrics used the same
+marker set, mask or called-genotype denominator.
+
+The review output is a proposed, machine-readable decision record rather
+than an automatic exclusion or population assignment. It should distinguish
+reviewed sample exclusions, genotype and site masks, sequence or interval
+exclusions, population or batch assignments, and analysis-specific
+settings. Each setting should identify the affected view or analysis, exact
+threshold or predicate, source rationale, reviewer status and provenance.
+Allow the user to test a proposed threshold or mask on one or more
+downstream analyses and return sensitivity summaries before approval.
+
+The downstream stage must consume the approved record and reproduce:
+
+- exact input and reference identities, sample and sequence scope;
+- raw and resolved/sensitivity view IDs and their record/genotype counts;
+- site and genotype predicates and missing-value behavior;
+- sample exclusions and any optional population assignments;
+- rederived cohort allele counts and denominators after exclusions or masking;
+- tool versions and effective configuration.
+
+Never infer a downstream threshold from a single distribution percentile,
+outlier flag or biological cluster. Retain the pre-review state and both raw
+and selected results. If PCA, sex inference or relatedness motivates a
+sample decision, link it to the underlying evidence and recompute affected
+analyses rather than silently changing a marker panel or population label.
+
 Keep metric computation and plotting in separate modules. Computation
 produces reusable tables and distribution summaries; the interactive QC
 renderer consumes those outputs rather than embedding calculations in plots.
@@ -636,6 +678,148 @@ every UI action.
    that a review table can be joined to the alignment reports without
    losing or duplicating samples. Decide which metrics and histograms to
    retain only after this spike.
+
+### Rare-variant burden evaluation
+
+A rare-variant summary is not a direct measure of sample contamination,
+coverage, genotype accuracy or relatedness. It asks whether a sample carries
+an unusual number or fraction of alleles that are rare in the current cohort,
+after an explicitly resolved view and genotype policy. It is therefore
+cohort-relative and can identify a sample for triangulation, but it cannot
+establish why the sample is unusual.
+
+The primary first implementation should be the number of ALT singletons
+carried by each sample on the [raw diploid biallelic-SNP view](variant-qc-views.md#initial-view-raw-diploid-biallelic-snps),
+with a clear distinction between a singleton record and a singleton allele:
+
+- Count a site as singleton ALT evidence when its cohort-recomputed `AC` for
+  that ALT is exactly 1 among fully called diploid genotypes.
+- Assign that allele to the sample carrying the sole copy. A heterozygous call
+  contributes one allele; a homozygous call cannot occur for an ordinary
+  biallelic singleton under exact AC=1.
+- Retain the site's called-allele number (`AN`) and the sample's eligible,
+  called and missing genotype counts for the same view.
+- Optionally report private doubletons separately: the sample carries both
+  copies at a site and the cohort recomputed `AC` is exactly 2. This is a
+  separate count, not an additional singleton.
+- Keep ALT and reference/ancestral burden separate unless a deliberately
+  defined folded or alternate-allele measure is reported. Record whether the
+  statistic counts alleles, heterozygous sites or homozygous private sites.
+
+Compute these counts after every sample exclusion and genotype mask change;
+the original joint-call `AC/AF/AN` fields are not automatically the new
+cohort evidence. Missing calls change `AN` and can turn an absent copy into
+an apparent singleton even before a site-quality filter. A record must not
+be dropped only because it is rare: rare status is an observation derived
+from the cohort, not a filter.
+
+#### Utility compared with other scoped QC outputs
+
+| Question | What rare-variant burden can add | What a more direct output already does better |
+| --- | --- | --- |
+| Is a sample missing many calls? | It can expose a shift in apparent unique or private variation caused by differential missingness or discovery. | Missingness directly measures missing GTs and is a preferable primary denominator and causality check. |
+| Is read or genotype evidence weak? | It can flag a sample disproportionately represented among cohort-rare ALT calls, especially false calls concentrated in a sample. | DP/GQ distributions and allele balance directly describe the evidence and support of that sample's calls. |
+| Is mapping or callability poor? | A new cluster of rare calls or a high private burden can accompany poor caller performance, but has many biological explanations. | Mapping rate, alignment depth, missingness and variant-site annotations provide more direct alignment or call evidence. |
+| Is a sample genetically isolated or highly private? | It provides a simple, coarse cohort-relative private-variation summary. | Relatedness and PCA are more suitable for population structure and identity, though they need matched marker policies and sufficient cohorts. |
+| Is a sample contaminated? | It can provide a weak, indirect supporting signal if an unusual rare-allele pattern persists across QC views. | Heterozygote allele balance and homozygous-ALT reference-read burden, where calibrated, are more directly sample-specific; read-level VerifyBamID2 is stronger if a suitable panel exists. |
+| Is a cohort allele frequency stable? | Cohort SFS counts show the joint distribution at low frequencies, including the doubleton and broader tail. | The spectrum is cohort-level and cannot localize an outlier to a sample. |
+
+The strongest reasonable benefit is **localization**: a small, inexpensive
+per-sample rare-call burden summary can indicate where to inspect when
+another metric already looks unusual. It can also provide a compact record
+of sample-specific residual variation after missingness and genotype-quality
+review. It is weak as an independent QC screen because it is sparse, discrete
+and sensitive to every sample added or removed.
+
+#### Raw baseline and quality/coverage sensitivity views
+
+Do not add per-site or per-genotype quality and coverage filters to the
+default biallelic-SNP view. The default view has a representation and
+sequence policy, and is intentionally unmasked by site `QUAL/FILTER`,
+FORMAT `DP/GQ/AD`, genotype mask or alignment coverage. It provides a
+comparable denominator for missingness, DP/GQ, allele balance,
+heterozygosity and rare-variant burden. Applying quality criteria to that
+shared view would make the raw distributions disappear and would make
+evidence-dependent QC dependent on thresholds before their effects are known.
+
+Rare-variant evaluation does benefit from one or more separately identified
+quality/coverage-selected sensitivity views. A per-site view may remove sites
+by defined `QUAL`, existing `FILTER`, GATK or custom site annotations, or
+excess/low depth at the record level. It should not relabel an existing
+`FILTER=.` or an unavailable annotation as passing. A per-genotype view may
+convert genotypes failing DP, GQ, AD support or allele-balance criteria to
+missing rather than removing their source records. Per-sample coverage masks
+derived from alignment data or gVCF reference blocks answer callability but
+are generally different from FORMAT DP and must not be substituted for it.
+
+Keep the raw and selected views distinct and report for each sample:
+
+- source record count and eligible genotype count;
+- called, missing and newly masked genotype counts;
+- recomputed cohort `AC`, `AN` and singleton/private-doubleton counts;
+- exact site and genotype predicates, threshold comparisons and missing-value
+  behavior;
+- whether all records remain in missingness denominators or failed genotypes
+  become missing before recomputation.
+
+This is a sensitivity comparison, not a requirement to define the “best”
+mask first. At minimum, compare an unmasked view with a documented
+site-quality-selected view and, if aligned coverage or gVCFs are available,
+a callability-selected view. A FORMAT DP/GQ mask is a genotype policy in
+another sensitivity view, not an adjustment to the default raw view.
+Unfiltered ALT singletons and filtered calls may be different evidence:
+their persistence across policies is more informative than agreement with
+one preselected threshold.
+
+Do not interpret a lower singleton count after filtering as improvement
+without checking whether masking removed real private variation or simply
+changed `AN` and missingness. Likewise, do not compare counts normalized by
+different called-allele denominators or combine site-filtered and
+genotype-filtered counts. Escalate an apparent rare-variant excess only when
+carrier sites also show a coherent pattern in direct QC evidence and remain
+unusual under the agreed sensitivity views.
+
+The weakest inference is a universal "high rare burden means contamination"
+or "low rare burden means good quality" rule. Low burden can reflect low
+diversity, relatedness, low detection power, a common-origin sample set,
+or exclusion by filtering. High burden can reflect genuine private variation,
+population structure, low depth, a batch effect, reference bias, an overly
+lenient callset, or missingness. In a 20-100-sample cohort, one or few
+singletons can be several percent of a sample's count but are not statistically
+extraordinary without an explicitly selected null or empirical distribution.
+With only a handful of samples, singleton status is often equivalent to
+membership rather than rarity: it should not be plotted as a sensitive
+continuous score.
+
+#### Small-cohort and denominator safeguards
+
+Do not report only a per-sample singleton count. Also retain:
+
+- number of fully and partially called diploid genotypes;
+- number of usable and missing genotypes for the chosen view;
+- sum of called allele copies (`AN`) or called genotype denominator;
+- normalized count, for example singleton alleles divided by eligible called
+  ALT alleles or fully called diploid genotypes, with the chosen denominator
+  visible;
+- private doubleton count and the number of carrier sites;
+- sample set and cohort size; reanalyse status after any leave-one-out or
+  sample-exclusion sensitivity check.
+
+A normalized count can hide as much as it reveals: a sample with few called
+genotypes may have a high fraction despite a small absolute count, and a
+sample with many called genotypes may contribute a large absolute count
+despite a low fraction. Keep absolute and normalized outputs, and mark
+extreme values as sparse evidence rather than automatically classifying
+them. Bootstrap-style resampling or model-based nulls should not be defaulted
+in at cohort sizes too small to estimate the relevant background.
+
+For the first release, rare variants should be **secondary supporting QC**:
+produce reproducible cohort-size, cohort-membership and denominator tables;
+offer linked carrier-site review; compare sensitivity across an unmasked and
+a documented quality-selected view; and never convert a tail value into an
+automatic exclusion or contamination estimate. Escalate rare counts to action
+only when joint review shows concordant direct evidence such as missingness,
+low GQ/DP, allele imbalance, mapping loss or identity/relatedness conflict.
 
 ## Relatedness and duplicate-sample evaluation
 
@@ -707,94 +891,6 @@ structure-aware alternative; confirm that a duplicate screen does not
 silently classify relatives as duplicates. Benchmark representative
 20-100-sample and larger cohorts before committing to a full pairwise
 interactive output. No such validation has yet been performed.
-
-## Separate evaluation: mapping quality along the genome
-
-**Provisional priority:** Low for a dedicated implementation. Retain
-variant-site MQ for variant QC and prioritize callability and effective
-denominators. An optional alignment-derived MQ track may add useful spatial
-evidence, but its incremental value and computational cost have not been
-evaluated on this dataset. This does not make callability itself low priority
-or rule out a later MQ-based mask.
-
-This proposed spatial analysis is distinct from the existing Sarek
-`samtools stats` sample-level MQ0 proportion in the read-mapping metrics
-above. The latter is a genome-wide read summary, not a track; the lower
-implementation priority here does not defer evaluation of that existing
-sample-QC metric. The joint-VCF inspection below also concerns variant
-calling output, not a Sarek alignment-MQ track.
-
-### What the different evidence can and cannot show
-
-- Joint-VCF `INFO/MQ` is a cohort-level root mean square (RMS) mapping
-  quality at an emitted variant, not a per-sample or per-read distribution.
-  A high RMS can conceal a minority of low-MQ reads. `MQRankSum` compares
-  mapping qualities for reads supporting alternate and reference alleles;
-  it answers a different question. Neither is equivalent to QUAL or GQ.
-- A variants-only VCF does not describe mapping at invariant, uncalled or
-  inaccessible positions. Filtering its MQ cannot establish the callable
-  genome or an appropriate denominator for diversity statistics.
-- Reference blocks in HaplotypeCaller gVCFs provide reference-confidence
-  evidence, including GQ and depth summaries, but do not by themselves
-  provide a genome-wide read-MQ distribution. Block compression and caller
-  read filters must be considered when evaluating callability.
-- An empirical alignment-derived track can reveal spatial concentrations
-  of low-MQ mapped reads, including outside called variants. It depends on
-  the aligner, sample, sequencing and read-selection policy; it cannot
-  describe reads that failed to map, and high MQ does not guarantee a
-  correct alignment. A reference-derived uniqueness track, such as a
-  k-mer mappability track, answers a distinct question and depends on the
-  reference, read length and mapping model. Neither is a validated
-  callability mask on its own.
-
-### Inspection of supplied GATK outputs
-
-The local joint `joint_germline.vcf.gz` was inspected across all 6,779,622
-records, representing 22 samples. These are counts of **variant records**,
-not genomic bases or reads, and are not exclusion decisions:
-
-| Observation | Result |
-| --- | ---: |
-| Records with `INFO/MQ` | 6,779,622 (100%) |
-| Records with MQ <30 | 44,223 (0.65%) |
-| Records with MQ <40 | 172,493 (2.54%) |
-| Records with MQ <50 | 285,088 (4.21%) |
-| Records with MQ =60 | 5,519,561 (81.41%) |
-| Records with `MQRankSum` | 6,581,729 (97.08%) |
-
-Observed MQ values range from 20 to 60. The cutoffs above are descriptive,
-not proposed filters. Every record has `FILTER=.`; this is not `PASS` and
-must not be interpreted as evidence that downstream filters were applied.
-The file has no reference-only records and no per-sample MQ FORMAT field.
-One early record has MQ 20 and QD 24.65, illustrating that a high value of
-another annotation does not establish high MQ.
-
-One inspected per-sample gVCF header records HaplotypeCaller 4.7.0.0 with
-`--minimum-mapping-quality 20` and
-`--mapping-quality-threshold-for-genotyping 20`. Its variant records include
-`RAW_MQandDP`; the inspected reference blocks instead include `DP`, `GQ`
-and `MIN_DP`. A block with zero depth and zero GQ is labelled `0/0`, so the
-genotype label alone is not evidence that the bases are callable. These
-observations are not a validation of all gVCFs or of the complete calling
-provenance.
-
-### Bounded follow-up before implementation
-
-If spatial mapping evidence becomes a priority, inspect a few samples spanning
-the observed mapping-rate range and representative genomic windows. Compare
-the fraction of eligible aligned bases contributed by low-MQ reads and
-high-MQ depth with depth, gVCF reference-confidence evidence, variant MQ,
-missingness and windows with unusual diversity. Define read flags, MAPQ
-threshold, overlapping-read handling, reference scope and denominators;
-report windows with no eligible aligned bases as missing rather than zero
-low-MQ. Avoid pooling away sample differences.
-
-Assess whether the track reveals concerns not already visible from
-callability and depth, and whether a reviewed mask meaningfully changes
-callable fractions and downstream estimates. A correlation alone does not
-establish biological bias. Evaluate runtime and storage before making a
-genome-wide track a routine input or output. No such comparison or mask
-validation has yet been performed.
 
 ## PCA outlier review (candidate: hard-filtered biallelic SNPs)
 
@@ -1088,7 +1184,7 @@ singleton status change with cohort membership.
 | --- | --- | --- |
 | Cohort SFS from called genotypes, using a streaming VCF/BCF summary or [VCFtools `--freq`](https://vcftools.github.io/man_latest.html) followed by explicit binning | A compact cohort baseline for singleton, doubleton and broader frequency-bin counts; compare raw and consistently filtered views. | Useful for detecting a cohort-wide change or a disproportionate rare-call burden, but does not localize the cause to a sample. With 22 samples, frequency bins are coarse and sensitive to missingness and cohort composition. The variants-only input lacks invariant sites, so it cannot supply a genome-wide denominator or an unbiased demographic SFS. |
 | Read-likelihood SFS, e.g. [ANGSD `realSFS`](https://angsd.miraheze.org/wiki/SFS_Estimation) | Estimates a folded or unfolded SFS from genotype likelihoods rather than hard genotype calls. | Can reduce hard-call sensitivity to low depth, but still estimates a cohort spectrum, not contamination; needs aligned reads, appropriate model/settings and callable-region control. It is an additional analysis, not a contamination detector, and is likely unnecessary for this first QC question. |
-| Per-sample rare-allele contribution, e.g. [VCFtools `--singletons`](https://vcftools.github.io/man_latest.html) or a precisely defined streaming count | Flags samples carrying unusual numbers of cohort-singleton or private rare alleles, retaining per-site called allele number and sample denominators. | More localizing than a cohort histogram, but remains an indirect, cohort-relative flag. True private variation, missingness, sample size and variant-calling artifacts can create the same pattern; a contaminant from within the cohort may instead carry alleles already present in its source. Verify the tool's singleton definition and recalculate after changing the sample set. |
+| [Per-sample rare-allele contribution](#rare-variant-burden-evaluation), e.g. [VCFtools `--singletons`](https://vcftools.github.io/man_latest.html) or a precisely defined streaming count | Flags samples carrying unusual numbers of cohort-singleton or private rare alleles, retaining per-site called allele number and sample denominators. | More localizing than a cohort histogram, but remains an indirect, cohort-relative flag. True private variation, missingness, sample size and variant-calling artifacts can create the same pattern; a contaminant from within the cohort may instead carry alleles already present in its source. Verify the tool's singleton definition and recalculate after changing the sample set. |
 | Per-sample heterozygous allele-ratio distribution | Summarizes deviations from the expected balance near 0.5 at high-quality diploid heterozygotes. A published method used a cohort-derived reference distribution and reported clear detection around 20% contamination, with a limit near 10% and increasing false positives below that. | Directly sample-level and compatible with FORMAT/AD when present, but not a universal estimator: low depth, mapping/reference bias, local sequence and genotype selection affect the distribution. The cited validation used human targeted-sequencing data and a much larger reference set; do not transfer its thresholds to this cohort. |
 | Homozygous-alternate reference-read burden, e.g. [CHARR](https://pmc.ncbi.nlm.nih.gov/articles/PMC10716339/) | Uses reference reads observed at high-quality homozygous-alternate calls as a sample-level contamination signal; the published method can use VCF/gVCF AD rather than rereading BAM/CRAM. | More directly connected to contamination than SFS shape and potentially suited to the available AD field. CHARR adjusts for reference-allele population frequency and was validated on large human WGS/WES cohorts; no suitable non-model population frequencies are established here. Without them, treat the raw burden only as a candidate score and calibrate it against clean samples and simulated mixtures. It also needs enough eligible sites and robust AD values. |
 | Read-likelihood contamination estimator, e.g. [VerifyBamID2](https://pmc.ncbi.nlm.nih.gov/articles/PMC7050530/) | Estimates sample contamination from BAM/CRAM reads using a marker reference panel and jointly models ancestry and contamination. | A stronger candidate when compatible species-specific marker and reference resources exist. Its published resources and validation are human-focused; without a suitable panel and matching reference coordinates it is not an off-the-shelf option for these non-model taxa. |
@@ -1115,6 +1211,96 @@ burden under identical callability and genotype filters. Until this is done,
 report counts, denominators and uncertainty for review; do not automatically
 exclude samples or interpret a particular SFS distortion as proof of
 contamination.
+
+## Read mapping quality along the genome
+
+**Provisional priority:** Low for a dedicated implementation. Retain
+variant-site MQ for variant QC and prioritize callability and effective
+denominators. An optional alignment-derived MQ track may add useful spatial
+evidence, but its incremental value and computational cost have not been
+evaluated on this dataset. This does not make callability itself low priority
+or rule out a later MQ-based mask.
+
+This proposed spatial analysis is distinct from the existing Sarek
+`samtools stats` sample-level MQ0 proportion in the read-mapping metrics
+above. The latter is a genome-wide read summary, not a track; the lower
+implementation priority here does not defer evaluation of that existing
+sample-QC metric. The joint-VCF inspection below also concerns variant
+calling output, not a Sarek alignment-MQ track.
+
+### What the different evidence can and cannot show
+
+- Joint-VCF `INFO/MQ` is a cohort-level root mean square (RMS) mapping
+  quality at an emitted variant, not a per-sample or per-read distribution.
+  A high RMS can conceal a minority of low-MQ reads. `MQRankSum` compares
+  mapping qualities for reads supporting alternate and reference alleles;
+  it answers a different question. Neither is equivalent to QUAL or GQ.
+- A variants-only VCF does not describe mapping at invariant, uncalled or
+  inaccessible positions. Filtering its MQ cannot establish the callable
+  genome or an appropriate denominator for diversity statistics.
+- Reference blocks in HaplotypeCaller gVCFs provide reference-confidence
+  evidence, including GQ and depth summaries, but do not by themselves
+  provide a genome-wide read-MQ distribution. Block compression and caller
+  read filters must be considered when evaluating callability.
+- An empirical alignment-derived track can reveal spatial concentrations
+  of low-MQ mapped reads, including outside called variants. It depends on
+  the aligner, sample, sequencing and read-selection policy; it cannot
+  describe reads that failed to map, and high MQ does not guarantee a
+  correct alignment. A reference-derived uniqueness track, such as a
+  k-mer mappability track, answers a distinct question and depends on the
+  reference, read length and mapping model. Neither is a validated
+  callability mask on its own.
+
+### Inspection of supplied GATK outputs
+
+The local joint `joint_germline.vcf.gz` was inspected across all 6,779,622
+records, representing 22 samples. These are counts of **variant records**,
+not genomic bases or reads, and are not exclusion decisions:
+
+| Observation | Result |
+| --- | ---: |
+| Records with `INFO/MQ` | 6,779,622 (100%) |
+| Records with MQ <30 | 44,223 (0.65%) |
+| Records with MQ <40 | 172,493 (2.54%) |
+| Records with MQ <50 | 285,088 (4.21%) |
+| Records with MQ =60 | 5,519,561 (81.41%) |
+| Records with `MQRankSum` | 6,581,729 (97.08%) |
+
+Observed MQ values range from 20 to 60. The cutoffs above are descriptive,
+not proposed filters. Every record has `FILTER=.`; this is not `PASS` and
+must not be interpreted as evidence that downstream filters were applied.
+The file has no reference-only records and no per-sample MQ FORMAT field.
+One early record has MQ 20 and QD 24.65, illustrating that a high value of
+another annotation does not establish high MQ.
+
+One inspected per-sample gVCF header records HaplotypeCaller 4.7.0.0 with
+`--minimum-mapping-quality 20` and
+`--mapping-quality-threshold-for-genotyping 20`. Its variant records include
+`RAW_MQandDP`; the inspected reference blocks instead include `DP`, `GQ`
+and `MIN_DP`. A block with zero depth and zero GQ is labelled `0/0`, so the
+genotype label alone is not evidence that the bases are callable. These
+observations are not a validation of all gVCFs or of the complete calling
+provenance.
+
+### Bounded follow-up before implementation
+
+If spatial mapping evidence becomes a priority, inspect a few samples spanning
+the observed mapping-rate range and representative genomic windows. Compare
+the fraction of eligible aligned bases contributed by low-MQ reads and
+high-MQ depth with depth, gVCF reference-confidence evidence, variant MQ,
+missingness and windows with unusual diversity. Define read flags, MAPQ
+threshold, overlapping-read handling, reference scope and denominators;
+report windows with no eligible aligned bases as missing rather than zero
+low-MQ. Avoid pooling away sample differences.
+
+Assess whether the track reveals concerns not already visible from
+callability and depth, and whether a reviewed mask meaningfully changes
+callable fractions and downstream estimates. A correlation alone does not
+establish biological bias. Evaluate runtime and storage before making a
+genome-wide track a routine input or output. No such comparison or mask
+validation has yet been performed.
+
+
 
 ## Sources
 

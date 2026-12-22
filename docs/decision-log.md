@@ -247,9 +247,11 @@ genotype-calling scope and analysis stages.
   biological ploidy and validate the representation before resolving the
   template. D-013 records the sequence configuration and D-014 records
   duplicate handling. Missingness is among emitted variant
-  records, not genome-wide callability. Quality thresholds, policies for
-  other metrics, implementation, output format and materialization remain
-  open.
+  records, not genome-wide callability. D-016 and D-017 extend this same
+  resolved raw view to genotype DP/GQ and allele-balance/heterozygosity
+  consumers. Quality thresholds and genotype-masked sensitivity views,
+  rare-variant normalization and carrier-site output, implementation and
+  materialization remain open.
 
 ### D-013: Sequence-level analysis configuration
 
@@ -373,6 +375,67 @@ genotype-calling scope and analysis stages.
   records the definitions and limitations. Quality-selected and
   genotype-masked views, thresholds, support-dependent summaries and
   output formats remain open.
+
+### D-018: Rare-variant burden as secondary sample QC
+
+- **Status:** Working direction
+- **Date:** 2026-12-22
+- **Context:** Cohort-rare ALT alleles can provide a sample-localizing
+  residual QC signal, but their status changes with missingness, genotype
+  masking and cohort membership. In small cohorts, counts are sparse and
+  often do not support a meaningful statistical outlier threshold.
+- **Options considered:** Treat rare alleles as a primary contamination or
+  exclusion screen; omit them from sample QC; or report them as
+  secondary, cohort-relative review evidence.
+- **Decision:** Use the raw biallelic-SNP view and recomputed cohort allele
+  counts for per-sample ALT singleton and private-doubleton summaries.
+  Report absolute and defined normalized counts, eligible/called genotype
+  denominators and carrier-site review data where practical. Do not define
+  a universal cutoff or interpret the result alone as contamination or
+  sample failure. Keep per-site and per-genotype quality/coverage masks
+  outside the default raw view; define any such mask as a separate resolved
+  sensitivity view.
+- **Rationale:** Rare-variant burden can localize residual evidence and
+  support joint review of missingness, genotype quality, mapping and
+  relatedness, but direct metrics answer those failure modes more clearly.
+  Leaving it secondary avoids false confidence in sparse, cohort-dependent
+  counts.
+- **Consequences and follow-up:** Recompute rare counts after sample,
+  genotype or site-policy changes. Compare the raw result with an explicitly
+  reviewed quality-selected sensitivity view before interpreting outliers.
+  Per-site retention, normalized denominators, output format and validation
+  remain open. The [rare-variant evaluation](tool-evaluation.md#rare-variant-burden-evaluation)
+  records benefits and alternatives.
+
+### D-019: Interactive QC as the threshold and downstream-policy handoff
+
+- **Status:** Working direction
+- **Date:** 2026-12-22
+- **Context:** Automated genotype and site summaries must prepare the
+  evidence required for a reviewer to set reasonable sample, genotype and
+  site policies for downstream analyses. Interactive QC may also surface
+  PCA, sex-calling, relatedness and contamination evidence, with different
+  marker sets and denominators.
+- **Options considered:** Make an automated outlier threshold the downstream
+  result; expose plots only; or retain raw and sensitivity data and have
+  interactive review generate a machine-readable, reproducible decision
+  record.
+- **Decision:** Use interactive review to evaluate genotype, site and
+  alignment/callability evidence jointly, test proposed thresholds and masks,
+  and record explicit downstream choices. The decision record must identify
+  affected analyses and resolved views; it must not be inferred from a
+  standalone percentile or outlier flag. Preserve pre-review raw results.
+- **Rationale:** Joint review is necessary because sample metrics have
+  distinct denominators and can share the same outlier for different reasons.
+  A reproducible record prevents threshold choices from becoming implicit
+  notebook state and lets downstream stages recompute every affected result.
+- **Consequences and follow-up:** The genotype-QC report will join sample
+  metrics to alignment, site-quality and coverage evidence and retain
+  carrier-site or cohort comparisons where useful. The report and downstream
+  workflow will distinguish sample exclusions, population assignments, site
+  and genotype masks, sequence scope and sensitivity states. PCA, sex calling
+  and relatedness remain separate marker/analysis choices and must not
+  silently change the shared QC view.
 
 ## Open discussion
 

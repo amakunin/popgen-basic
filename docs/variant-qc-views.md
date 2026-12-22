@@ -215,6 +215,69 @@ sample B. Neither the `LowQual` record nor the partial GT disappears from
 the raw denominator. Repeating an identical key instead would stop view
 generation rather than remove or deduplicate it.
 
+### Consumers: per-sample genotype DP and GQ
+
+DP and GQ are separate metrics using this same raw view, without additional
+site-quality, DP or GQ filters. For each sample and field:
+
+- Summarize usable FORMAT values at fully called diploid genotypes; report
+  the number of eligible called genotypes and the field's usable, missing
+  and invalid counts. Zero is a value, not missing. If no value is usable,
+  report the distribution as unavailable rather than zero.
+- Summarize values for fully or partially missing GTs separately, with their
+  own counts and denominators. Interpret GQ for missing GTs in the caller's
+  context; it is not confidence in a called genotype.
+- Evaluate field availability independently: missing GQ does not remove a
+  usable DP value, or vice versa. Preserve the resolved view ID and sample
+  identity in both outputs.
+
+DP describes genotype-level read evidence at emitted variants, not
+genome-wide coverage; GQ describes confidence in the genotype, not site QUAL.
+Compute both in a shared pass where useful, but retain independent metric
+definitions and outputs. A future site-quality-selected view may provide a
+separate comparison; its policy remains open.
+
+Computation should provide machine-readable counts and distributions for
+separate interactive plotting modules. Record bin definitions and overflow
+where applicable; a renderer cannot recover arbitrary exact thresholds or
+paired DP/GQ relationships from marginal fixed-bin histograms alone.
+
+### Consumers: per-sample allele balance and heterozygosity
+
+These are separate metrics on the same raw view, without additional
+site-quality, DP, GQ, AD-support or allele-balance masking. Their different
+genotype eligibility and denominators must remain visible:
+
+- **Allele balance:** for each fully called diploid `0/1`, `1/0`, `0|1` or
+  `1|0` genotype, use the two non-negative integer FORMAT/AD values in REF,
+  ALT order. When their sum is positive, calculate
+  `AD_alt / (AD_ref + AD_alt)`. Each usable genotype contributes one
+  fraction, not a pooled read count. Report eligible heterozygotes and
+  usable, missing, invalid and zero-sum AD counts; zero-sum balance is
+  undefined, not zero. If no balance is usable, the distribution is
+  unavailable. Retain read-support information for interpreting the
+  distribution.
+- **Heterozygosity:** divide the number of fully called diploid
+  heterozygous genotypes by the number of fully called diploid genotypes.
+  Include either phase or allele order; count missing and partially missing
+  GTs separately. Retain eligible, called, missing and heterozygous counts.
+  If no genotype is called, the fraction is undefined.
+
+The raw allele-balance summary is still conditional on the caller's
+heterozygous GTs and usable AD; it is not an unbiased sample of all
+genotypes. Low read support, mapping bias and calling errors may affect the
+distribution. Heterozygosity is conditional on emitted variant records,
+not per-base diversity. Neither metric alone diagnoses sample quality.
+
+A reviewed site-quality or genotype-masked view can later provide a
+separately labelled sensitivity comparison. Report its record and genotype
+counts alongside the raw results; no thresholds or such view are selected
+yet. Compute machine-readable summaries independently of interactive
+plotting, while allowing both metrics to share a VCF pass. Preserve the view
+ID and sample identity, bin definitions and missing/undefined states;
+support-dependent or arbitrary-threshold plots require suitable retained
+joint data or recomputation.
+
 ## Reuse and change
 
 Each later metric should name its required view and add only its own

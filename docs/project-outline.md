@@ -261,6 +261,9 @@ The suggested layout separates the workflow, configuration, modules,
 subworkflows, thin command-line entry points and an importable Python package.
 The exact layout is explicitly allowed to evolve; the key proposed boundary is
 that statistical functions can be tested without running the workflow engine.
+Keep metric computation separate from plotting: computation produces
+machine-readable summaries and provenance, while interactive QC plots consume
+those outputs. This does not require a separate workflow job for every metric.
 The author currently leans toward Snakemake for code navigability, while
 Nextflow has stronger existing support on the target server.
 

@@ -327,6 +327,53 @@ genotype-calling scope and analysis stages.
   by themselves establish diploidy across the cohort. See the
   [sequence configuration](variant-qc-views.md#sequence-configuration).
 
+### D-016: Genotype DP/GQ and QC plotting
+
+- **Status:** Working direction
+- **Date:** 2026-12-22
+- **Context:** Genotype depth and quality are related but measure different
+  properties. Interactive QC needs their distributions without making plots
+  the only place where statistics are calculated.
+- **Options considered:** A combined metric with plotting embedded in its
+  calculation; separate metric definitions and a shared computation pass,
+  with plotting as a separate consumer.
+- **Decision:** Treat DP and GQ as separate metrics on the shared raw
+  biallelic-SNP view, without additional site-quality, DP or GQ masks.
+  Summarize called and missing GTs separately and track field availability
+  independently. Separate computation modules from interactive plotting
+  modules; the metrics may share a pass or workflow job.
+- **Rationale:** The unmasked distributions expose their respective tails,
+  while reusable machine-readable results make visualizations testable and
+  allow display changes without recalculating the metrics.
+- **Consequences and follow-up:** The
+  [consumer contract](variant-qc-views.md#consumers-per-sample-genotype-dp-and-gq)
+  records denominators and missing-value handling. A separate quality-selected
+  sensitivity view, output format, plotting interface, bins and thresholds
+  remain open.
+
+### D-017: Raw allele balance and heterozygosity
+
+- **Status:** Working direction
+- **Date:** 2026-12-22
+- **Context:** Both metrics can use the same biallelic-SNP panel as other
+  sample QC, but allele balance is conditional on called heterozygotes with
+  usable AD whereas heterozygosity uses all called genotypes.
+- **Options considered:** A quality-masked primary view; separate raw metrics
+  on the shared view with a later quality-selected sensitivity comparison.
+- **Decision:** Use the shared raw view for both primary metrics, without
+  additional site-quality or genotype masking. Preserve their distinct
+  eligibility, denominators and missing/undefined counts. Separate
+  computation from interactive plotting; the metrics may share a pass.
+- **Rationale:** Comparable raw inputs expose the effect of later filtering
+  without concealing observations, while distinct definitions prevent
+  heterozygote-only allele-balance eligibility from changing the
+  heterozygosity denominator.
+- **Consequences and follow-up:** The
+  [consumer contract](variant-qc-views.md#consumers-per-sample-allele-balance-and-heterozygosity)
+  records the definitions and limitations. Quality-selected and
+  genotype-masked views, thresholds, support-dependent summaries and
+  output formats remain open.
+
 ## Open discussion
 
 | ID | Topic | Current state | What needs to be established |

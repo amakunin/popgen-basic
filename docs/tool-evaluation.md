@@ -484,9 +484,10 @@ missingness input and its denominator are specified in the
 | Metric | Proposed review summary | Important limitations |
 | --- | --- | --- |
 | Missingness | Missing or partially missing diploid GTs divided by eligible records, per sample; also retain the numerator and denominator. Report raw and genotype-filtered missingness separately. | Site selection, ploidy and treatment of partial calls affect the result. A variants-only record denominator is not the fraction of the genome uncallable. A zero denominator is undefined. |
-| Genotype depth and quality | For each sample, summarize FORMAT/DP and FORMAT/GQ among fully called genotypes at eligible records: number with the field, number missing it, distribution or quantiles and fractions below selectable cutoffs. Show missing-GT records separately if their DP/GQ are summarized. | DP is caller-specific read evidence at emitted variant records, not genome-wide alignment depth. GQ is genotype confidence, not site QUAL or base quality; GATK documents a GQ cap of 99. A mean alone can hide a low-quality tail. Report unavailable fields rather than treating them as zero. |
-| Allele balance | At eligible biallelic SNPs with a fully called diploid `0/1` or `1/0` GT and usable FORMAT/AD, calculate `AD_alt / (AD_ref + AD_alt)` per genotype. Summarize the per-genotype distribution and tails per sample; retain eligible, usable and missing/undefined counts. | Each genotype contributes one fraction, not a pooled read count. A missing, malformed or zero-sum AD is unavailable, not zero balance. AD and DP can differ; multiallelic `1/2` needs a separately defined measure. |
-| Heterozygosity | Count fully called heterozygous genotypes, including `1/2` if multiallelic records are included, divided by fully called diploid genotypes at eligible records. Retain called and heterozygous counts; an empty denominator is undefined. | This is heterozygosity *among selected variant records*, not per-base nucleotide diversity. SNP-only and all-variant summaries differ. A heterozygote/non-reference-homozygote ratio has a different denominator and is undefined when the latter count is zero. |
+| Genotype depth | For each sample, summarize FORMAT/DP among fully called genotypes at eligible records: usable, missing and invalid counts, distribution or quantiles and fractions below selectable cutoffs. Summarize DP for missing GTs separately. | DP is caller-specific read evidence at emitted variant records, not genome-wide alignment depth. A mean alone can hide tails. Report unavailable values rather than treating them as zero. |
+| Genotype quality | For each sample, independently summarize FORMAT/GQ among fully called genotypes at eligible records: usable, missing and invalid counts, distribution or quantiles and fractions below selectable cutoffs. Summarize GQ for missing GTs separately. | GQ is genotype confidence, not site QUAL or base quality; GATK documents a GQ cap of 99. Interpret values at missing GTs separately and in the caller's context. |
+| Allele balance | On the raw biallelic-SNP view, summarize `AD_alt / (AD_ref + AD_alt)` per fully called diploid heterozygous genotype with usable FORMAT/AD. Retain eligible, usable and missing/invalid/undefined counts. | Each genotype contributes one fraction, not a pooled read count. Missing, malformed or zero-sum AD is unavailable, not zero balance. AD and DP can differ; multiallelic `1/2` needs a separately defined measure. |
+| Heterozygosity | On the same raw view, count fully called heterozygous genotypes divided by fully called diploid genotypes. Retain eligible, missing, called and heterozygous counts; an empty called denominator is undefined. | This is heterozygosity *among selected variant records*, not per-base nucleotide diversity. SNP-only and all-variant summaries differ. A heterozygote/non-reference-homozygote ratio has a different denominator and is undefined when the latter count is zero. |
 | Rare variants | As a starting diagnostic, count ALT singleton alleles carried by each sample: an ALT allele observed exactly once among fully called eligible genotypes in the current cohort, with called allele number retained per site. Separately count ALT alleles observed twice in one homozygous sample if private doubletons are desired. | ALT singleton is not necessarily a minor-allele singleton; reference alleles can be rare too. A private allele can occur multiple times within one individual. Missingness can create apparent singletons; count units (alleles versus records) and multiallelic treatment must be explicit. |
 
 For a reproducible initial comparison, use a defined diploid chromosome set
@@ -497,6 +498,34 @@ duplicate records, region overlap, phased calls and the handling of partial
 or non-diploid GTs before computing. Validate ploidy rather than silently
 coercing it. `FILTER=.` in this input means unfiltered, not `PASS`; don't
 use a PASS-only selection as if it represented the supplied data.
+
+For the primary DP and GQ summaries, consume the same
+[raw biallelic-SNP view](variant-qc-views.md#initial-view-raw-diploid-biallelic-snps)
+as missingness, with no additional site-quality or genotype mask. Calculate
+DP and GQ independently: a called genotype with usable DP but missing GQ
+still contributes to DP, and vice versa. A zero value is not a missing
+field. Keep called and missing-GT groups, field-specific usable, missing and
+invalid counts, and their denominators separate. A missing GT can still
+have DP or GQ in this input.
+
+DP and GQ are related but answer different questions; their computation may
+share a VCF pass without making them one metric or requiring separate
+workflow jobs. Do not mask by DP or GQ before their primary summaries: this
+would hide the tails being evaluated. A separately identified
+site-quality-selected view can later provide a sensitivity comparison
+alongside the raw view. Its policy is not yet selected. A DP-versus-GQ view
+may help interpret their relationship, but requires paired summaries or a
+rescan; independent marginal histograms cannot reconstruct it.
+
+For allele balance and heterozygosity, likewise use the raw view without
+additional site-quality, DP, GQ, AD-support or allele-balance masking.
+Their eligibility differs: allele balance is conditional on a called
+heterozygote and usable AD, while heterozygosity uses all fully called
+diploid genotypes in its denominator. They are separate metrics and may
+share a computation pass. Retain the raw results when later comparing a
+reviewed site-quality or genotype-masked view; no such policy is selected
+here. Report how many genotypes and records each view retains so a change in
+the fraction is not mistaken for evidence of improved accuracy.
 
 For post-filter summaries, explicitly decide which site filters are applied
 and which genotype-level DP/GQ/other failures become missing, including
@@ -513,13 +542,15 @@ alleles are singletons.
 Allele balance around 0.5 is a useful diploid heterozygote reference, not a
 universal pass criterion. Low read support widens the expected distribution;
 mapping/reference bias, local sequence, genotyping and site selection can
-also affect it. Compare distributions and support across samples, including
-raw and filtered views, rather than diagnosing contamination from an
-imbalance alone. Record any minimum AD support, its effect on the denominator,
-and genotype/site filters. AD is caller-specific: GATK notes that
-uninformative reads may contribute to DP but not AD. Do not divide ALT AD by
-DP or substitute one for the other. The inspected header declares AD, but
-its availability and values across the full input still need verification.
+also affect it. Even the raw summary is conditional on which genotypes the
+caller labelled heterozygous. Compare distributions and support across
+samples, including raw and filtered views, rather than diagnosing
+contamination from an imbalance alone. Record any later minimum AD support,
+its effect on the denominator, and genotype/site filters. AD is
+caller-specific: GATK notes that uninformative reads may contribute to DP
+but not AD. Do not divide ALT AD by DP or substitute one for the other. The
+inspected header declares AD, but its availability and values across the
+full input still need verification.
 
 ### Candidate comparison
 
@@ -551,6 +582,14 @@ counts, denominators and missing/undefined reasons, linked to the sample
 manifest. Preserve the exact input identity, sample set, reference/contig
 scope, variant representation, genotype and site filters, tool versions
 and commands. Keep stable sample IDs and distinguish analysis runs.
+
+Keep metric computation and plotting in separate modules. Computation
+produces reusable tables and distribution summaries; the interactive QC
+renderer consumes those outputs rather than embedding calculations in plots.
+This boundary does not require one workflow job per metric. Changing only a
+display setting should not require recomputation; changing a view or a
+statistical definition does. The precise module and output formats remain
+open.
 
 For review, join these summaries to existing alignment metrics and
 available batch/population metadata. Offer sortable distributions and
